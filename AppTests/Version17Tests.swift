@@ -187,6 +187,17 @@ final class Version17Tests: XCTestCase {
         }
     }
 
+    /// Text fields are drawn (and take touches) above the large graphics, in the preview and
+    /// the export alike: in 16:9 the depth gauge covered half of 水溫 and took its touches.
+    func testTextFieldsAreAboveTheLargeGraphics() {
+        let depth = HUDItemDefinition.drawOrder.map(\.id)
+        XCTAssertEqual(Set(depth), Set(HUDItemDefinition.all.map(\.id)))
+        XCTAssertEqual(Array(depth.prefix(2)), ["profileBlock", "depthGauge"])
+        let pool = PoolHUDItemDefinition.drawOrder.map(\.id)
+        XCTAssertEqual(Set(pool), Set(PoolHUDItemDefinition.all.map(\.id)))
+        XCTAssertEqual(pool.first, "profileBlock")
+    }
+
     func testPoolTimelineIsBuiltOncePerChange() throws {
         var session = PoolSession(poolLength: 25, finalDistance: 50)
         for node in session.nodes { session.setTime(node.distance == 0 ? 1 : node.distance == 25 ? 15 : 30, for: node.id) }

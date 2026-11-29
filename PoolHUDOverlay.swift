@@ -26,7 +26,7 @@ struct PoolHUDOverlay: View {
                     HUDSnapGuides(size: size, point: selected, verticalOffset: settings.verticalOffset)
                 }
 
-                ForEach(PoolHUDItemDefinition.all) { definition in
+                ForEach(PoolHUDItemDefinition.drawOrder) { definition in
                     if (settings.visibility[definition.id] ?? true)
                         && (!PoolHUDItemDefinition.liveIDs.contains(definition.id) || reading != nil) {
                         let point = position(of: definition.id) ?? HUDPoint(x: 50, y: 50)

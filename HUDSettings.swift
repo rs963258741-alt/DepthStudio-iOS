@@ -30,6 +30,14 @@ struct HUDItemDefinition: Identifiable, Hashable {
     /// unit is part of the depth value since 1.4, fixed at its bottom right; the labels are
     /// part of their values since 1.7.)
     static let liveIDs: Set<String> = ["depthValue", "elapsedValue", "tempValue", "speedValue"]
+
+    /// Drawing (and touch) order, bottom to top (1.7): the large graphics first, so a text
+    /// field that overlaps them stays readable and can still be picked up (in 16:9 the depth
+    /// gauge covered the lower half of 水溫 and took its touches). The preview and the
+    /// export use the same order.
+    static var drawOrder: [HUDItemDefinition] {
+        all.filter { HUDDragTuning.largeIDs.contains($0.id) } + all.filter { !HUDDragTuning.largeIDs.contains($0.id) }
+    }
 }
 
 struct HUDCountryOption: Identifiable, Hashable {

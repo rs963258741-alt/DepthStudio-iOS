@@ -115,18 +115,22 @@ final class HUDLayoutUITests: XCTestCase {
                 let item = field(id, in: app)
                 XCTAssertTrue(item.waitForExistence(timeout: 5), "\(shape) \(id)")
                 bringIntoView(item, in: app)
-                let before = item.frame
-                // The element's frame includes the extra touch margin (about 16 pt around the
-                // text): start 6 pt inside its bottom edge, i.e. about 10 pt below the text.
-                let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
-                    .withOffset(CGVector(dx: 0, dy: -6))
-                start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 30, dy: 20)),
-                            withVelocity: .slow, thenHoldForDuration: 0.2)
-                let after = item.frame
-                let dx = after.midX - before.midX, dy = after.midY - before.midY
-                print("[ui-test] drag \(shape) \(id): stage \(stage.frame.size), field \(before.size), moved (\(dx), \(dy)) for (30, 20)")
-                XCTAssertEqual(dx, 30, accuracy: 8, "\(shape) \(id): follows the finger horizontally")
-                XCTAssertEqual(dy, 20, accuracy: 8, "\(shape) \(id): follows the finger vertically")
+                // Out and back again, so the field stays near its own place in every shape
+                // (otherwise it ends up on top of a neighbour after a few shapes).
+                for (dx, dy) in [(30.0, 20.0), (-30.0, -20.0)] {
+                    let before = item.frame
+                    // The element's frame includes the extra touch margin (about 16 pt around
+                    // the text): start 6 pt inside its bottom edge, about 10 pt below the text.
+                    let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+                        .withOffset(CGVector(dx: 0, dy: -6))
+                    start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)),
+                                withVelocity: .slow, thenHoldForDuration: 0.2)
+                    let after = item.frame
+                    let movedX = after.midX - before.midX, movedY = after.midY - before.midY
+                    print("[ui-test] drag \(shape) \(id): stage \(stage.frame.size), field \(before.size), moved (\(movedX), \(movedY)) for (\(dx), \(dy))")
+                    XCTAssertEqual(movedX, dx, accuracy: 8, "\(shape) \(id): follows the finger horizontally (\(dx))")
+                    XCTAssertEqual(movedY, dy, accuracy: 8, "\(shape) \(id): follows the finger vertically (\(dy))")
+                }
             }
         }
     }

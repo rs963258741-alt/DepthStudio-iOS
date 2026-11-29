@@ -304,7 +304,7 @@ final class DiveVideoExporter {
             interpolator?.reading(at: sync.watchTime(forVideoTime: videoTime))
         }
 
-        for item in HUDItemDefinition.all {
+        for item in HUDItemDefinition.drawOrder {
             guard hudSettings.visibility[item.id] ?? true else { continue }
             let style = hudSettings.style(for: item.id)
             let layer: CALayer

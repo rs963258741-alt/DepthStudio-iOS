@@ -30,7 +30,7 @@ struct DiveHUDOverlay: View {
                     HUDSnapGuides(size: size, point: selected, verticalOffset: settings.verticalOffset)
                 }
 
-                ForEach(HUDItemDefinition.all) { definition in
+                ForEach(HUDItemDefinition.drawOrder) { definition in
                     if (settings.visibility[definition.id] ?? true)
                         && (!HUDItemDefinition.liveIDs.contains(definition.id) || reading != nil) {
                         let point = position(of: definition.id) ?? HUDPoint(x: 50, y: 50)

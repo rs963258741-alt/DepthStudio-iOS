@@ -23,6 +23,14 @@ struct PoolHUDItemDefinition: Identifiable, Hashable {
     /// Fields whose text changes with the video time. (The distance unit is part of the
     /// distance value since 1.4, fixed at its bottom right.)
     static let liveIDs: Set<String> = ["hudClock", "distanceValue", "elapsedValue", "lapValue", "speedValue"]
+
+    /// Drawing (and touch) order, bottom to top (1.7): the large graphics first, so a text
+    /// field that overlaps them stays readable and can still be picked up (in 16:9 the depth
+    /// gauge covered the lower half of 水溫 and took its touches). The preview and the
+    /// export use the same order.
+    static var drawOrder: [PoolHUDItemDefinition] {
+        all.filter { HUDDragTuning.largeIDs.contains($0.id) } + all.filter { !HUDDragTuning.largeIDs.contains($0.id) }
+    }
 }
 
 struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {

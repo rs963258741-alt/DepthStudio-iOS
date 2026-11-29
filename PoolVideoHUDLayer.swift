@@ -56,7 +56,7 @@ struct PoolHUDLayerBuilder {
         let swimTimes = self.swimTimes()
         let clockTimes = DiveVideoExporter.sampleTimes(from: 0, to: max(0.001, videoDuration), step: 0.5)
 
-        for item in PoolHUDItemDefinition.all {
+        for item in PoolHUDItemDefinition.drawOrder {
             guard settings.visibility[item.id] ?? true else { continue }
             let style = settings.style(for: item.id)
             let layer: CALayer

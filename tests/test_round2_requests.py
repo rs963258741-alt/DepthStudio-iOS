@@ -27,6 +27,14 @@ class DraggingTests(unittest.TestCase):
             self.assertIn('accessibilityIdentifier("hud.\\(definition.id)")', item)
             self.assertIn("coordinateSpace: .global", hud)
 
+    def test_text_fields_are_drawn_above_the_large_graphics(self):
+        # 1.7: in 16:9 the depth gauge (drawn last) covered half of 水溫 and took its
+        # touches. The preview and the export both draw in drawOrder (large graphics first).
+        self.assertIn("ForEach(HUDItemDefinition.drawOrder)", DEPTH_HUD)
+        self.assertIn("ForEach(PoolHUDItemDefinition.drawOrder)", POOL_HUD)
+        self.assertIn("for item in HUDItemDefinition.drawOrder", EXPORTER)
+        self.assertIn("for item in PoolHUDItemDefinition.drawOrder", POOL_EXPORT)
+
 
 class LayoutDefaultTests(unittest.TestCase):
     def test_both_modes_have_set_default_restore_and_free_layout_switch(self):
