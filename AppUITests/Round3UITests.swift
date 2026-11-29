@@ -181,7 +181,13 @@ final class Round3UITests: XCTestCase {
         XCTAssertTrue(small.waitForExistence(timeout: 5))
         let big = field(fieldID, in: app)
 
+        // While the layout is editable the stage fields take touches in a margin around them
+        // (and their accessibility frame includes it); compare with the layout locked.
+        let layoutToggle = app.buttons["layout.toggle"]
         func compare(_ label: String) {
+            bringIntoView(layoutToggle, in: app)
+            layoutToggle.tap()   // 排版：關
+            defer { layoutToggle.tap() }   // 排版：開
             let a = relative(big, in: stage(app)), b = relative(small, in: floating)
             let ratioBig = big.frame.width / max(1, stage(app).frame.width)
             let ratioSmall = small.frame.width / max(1, floating.frame.width)

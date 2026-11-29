@@ -40,7 +40,7 @@ struct PoolHUDOverlay: View {
                                         .allowsHitTesting(false)
                                 }
                             }
-                            .modifier(HUDHitArea(padding: HUDDragTuning.largeIDs.contains(definition.id) ? 0 : HUDDragTuning.hitPadding))
+                            .modifier(HUDHitArea(padding: isEditing && !HUDDragTuning.largeIDs.contains(definition.id) ? HUDDragTuning.hitPadding : 0))
                             .scaleEffect(settings.fontScale * transform.scale)
                             .rotationEffect(.degrees(transform.rotation))
                             .opacity(settings.opacity)
