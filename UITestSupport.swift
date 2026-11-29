@@ -7,15 +7,25 @@ import UIKit
 ///
 /// `-uitest-sample-video`: each mode starts with a generated 4 s portrait video, so the UI
 /// tests can use the output-shape picker, the live floating preview and AI analysis.
+/// The environment variable DS_MATERIAL (set by the UI tests for each test round) picks the
+/// material, all 9:16 so the layouts compare: 1 = 720×1280 30 fps, 2 = 1080×1920 60 fps,
+/// 3 = 720×1280 50 fps.
 enum UITestSupport {
     static var loadsSampleVideo: Bool {
         ProcessInfo.processInfo.arguments.contains("-uitest-sample-video")
     }
 
+    static var material: Int { Int(ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "") ?? 1 }
+
     static func sampleVideoURL() async throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-sample-v1.mp4")
+        let material = Self.material
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-sample-v1-m\(material).mp4")
         if FileManager.default.fileExists(atPath: url.path) { return url }
-        try await makeVideo(url: url, size: CGSize(width: 720, height: 1280), duration: 4)
+        switch material {
+        case 2: try await makeVideo(url: url, size: CGSize(width: 1080, height: 1920), duration: 4, fps: 60)
+        case 3: try await makeVideo(url: url, size: CGSize(width: 720, height: 1280), duration: 4, fps: 50)
+        default: try await makeVideo(url: url, size: CGSize(width: 720, height: 1280), duration: 4)
+        }
         return url
     }
 

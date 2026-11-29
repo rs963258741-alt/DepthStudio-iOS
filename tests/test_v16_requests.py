@@ -1,7 +1,7 @@
 """Static checks for the 1.6 update request (2026-11-29): help texts hidden by default with a
-「?」 button, the high frame rate export, and the reference-style font editor. Behaviour is
-covered by AppTests/FontEffectTests.swift, AppTests/HighFrameRateExportTests.swift,
-AppUITests/HelpTextUITests.swift and AppUITests/FontEffectUITests.swift."""
+「?」 button and the high frame rate export (the font editor of the request was dropped by the
+user). Behaviour is covered by AppTests/HighFrameRateExportTests.swift and
+AppUITests/HelpTextUITests.swift."""
 import unittest
 from pathlib import Path
 
@@ -49,24 +49,6 @@ class HelpTextTests(unittest.TestCase):
             self.assertNotIn("helpText", status)
         pool_warning = POOL[POOL.index('accessibilityIdentifier("timeline.warning")') - 300:POOL.index('accessibilityIdentifier("timeline.warning")')]
         self.assertNotIn("helpText", pool_warning)
-
-
-class FontEditorTests(unittest.TestCase):
-    def test_effect_file_is_compiled_and_shared_by_preview_and_export(self):
-        self.assertIn("- path: HUDTextEffect.swift", PROJECT)
-        effect, factory, style = read("HUDTextEffect.swift"), read("HUDLayerFactory.swift"), read("HUDStyle.swift")
-        self.assertIn("final class HUDEffectTextLayer: CATextLayer", effect)
-        self.assertIn("HUDEffectTextLayer()", factory)
-        self.assertIn("effect: style.effect", factory)
-        self.assertIn("HUDEffectTextImage(", style)
-        self.assertIn("HUDTextEffectDrawer.draw(", effect)
-        self.assertIn("effect = (try? container.decodeIfPresent(HUDTextEffect.self, forKey: .effect)) ?? .none", style)
-
-    def test_reference_tiles_and_controls(self):
-        effect = read("HUDTextEffect.swift")
-        for title in ("描邊粗細", "距離", "角度", "模糊化", "透明度", "陰影大小", "加框", "外邊粗細", "內邊粗細",
-                      "前外框顏色", "外邊顏色", "重置效果"):
-            self.assertIn(f'"{title}"', effect)
 
 
 class FrameRateTests(unittest.TestCase):

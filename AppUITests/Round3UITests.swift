@@ -12,6 +12,8 @@ final class Round3UITests: XCTestCase {
 
     private func launch(reset: Bool = true, video: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
+        // Test material of this round (DS_MATERIAL, from TEST_RUNNER_DS_MATERIAL): the sample video.
+        app.launchEnvironment["DS_MATERIAL"] = ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "1"
         if reset { app.launchArguments += ["-uitest-reset"] }
         if video { app.launchArguments += ["-uitest-sample-video"] }
         app.launch()

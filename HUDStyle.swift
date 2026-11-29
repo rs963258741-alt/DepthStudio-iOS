@@ -61,17 +61,14 @@ struct HUDItemStyle: Codable, Equatable {
     /// 對比: 0.5 ... 1.5. Pushes the field's colours away from (or towards) mid grey and
     /// strengthens (or softens) its glow.
     var contrast: Double = 1
-    /// 字體「陰影」效果 (1.6, text fields only): the preset tiles of the font editor.
-    var effect: HUDTextEffect = .none
 
     static let shadowRange: ClosedRange<Double> = 0...1
     static let contrastRange: ClosedRange<Double> = 0.5...1.5
 
-    init(color: HUDColor? = nil, shadow: Double = 0, contrast: Double = 1, effect: HUDTextEffect = .none) {
+    init(color: HUDColor? = nil, shadow: Double = 0, contrast: Double = 1) {
         self.color = color
         self.shadow = shadow
         self.contrast = contrast
-        self.effect = effect
     }
 
     init(from decoder: Decoder) throws {
@@ -79,8 +76,6 @@ struct HUDItemStyle: Codable, Equatable {
         color = try container.decodeIfPresent(HUDColor.self, forKey: .color)
         shadow = try container.decodeIfPresent(Double.self, forKey: .shadow) ?? 0
         contrast = try container.decodeIfPresent(Double.self, forKey: .contrast) ?? 1
-        // Older settings have no effect; an unreadable one falls back to none.
-        effect = (try? container.decodeIfPresent(HUDTextEffect.self, forKey: .effect)) ?? .none
         self = sanitized
     }
 
@@ -280,9 +275,7 @@ struct HUDTextView: View {
     var body: some View {
         let point = HUDMetrics.point(unit: unit)
         Group {
-            if style.effect.isActive {
-                effectText(point: point)
-            } else if let unitLabel {
+            if let unitLabel {
                 ZStack {
                     line(unitLabel, showing: .value, point: point)
                         .shadow(color: style.glow(.cyan).swiftUI.opacity(style.glowOpacity(look.glow)), radius: look.glowRadius * point)
@@ -300,34 +293,6 @@ struct HUDTextView: View {
         .hudDarkShadow(look.darkShadow, point: point)
         .fixedSize()
         .hudDropShadow(style, point: point)
-    }
-
-    /// The text drawn with its 「陰影」 effect by the drawer the export uses
-    /// (HUDEffectTextLayer); the glow is the same shadow as without an effect.
-    @ViewBuilder
-    private func effectText(point: CGFloat) -> some View {
-        let font = look.uiFont(unit: unit)
-        let glow = style.glow(.cyan).swiftUI
-        if let unitLabel {
-            let line = HUDValueUnitLine(valueFont: font, valueTracking: look.tracking * point,
-                                        valueColor: style.text(look.color).uiColor, unitLabel: unitLabel,
-                                        unitFont: unitLook.uiFont(unit: unit), unitTracking: unitLook.tracking * point,
-                                        unitColor: style.text(unitLook.color).uiColor)
-            ZStack {
-                HUDEffectTextImage(string: line.string(text, part: .value), effect: style.effect,
-                                   fontSize: font.pointSize, lineHeight: font.lineHeight)
-                    .shadow(color: glow.opacity(style.glowOpacity(look.glow)), radius: look.glowRadius * point)
-                HUDEffectTextImage(string: line.string(text, part: .unit), effect: style.effect,
-                                   fontSize: font.pointSize, lineHeight: font.lineHeight)
-                    .shadow(color: glow.opacity(style.glowOpacity(unitLook.glow)), radius: unitLook.glowRadius * point)
-            }
-        } else {
-            let string = NSAttributedString(string: text, attributes: [
-                .font: font, .foregroundColor: style.text(look.color).uiColor, .kern: look.tracking * point
-            ])
-            HUDEffectTextImage(string: string, effect: style.effect, fontSize: font.pointSize, lineHeight: font.lineHeight)
-                .shadow(color: glow.opacity(style.glowOpacity(look.glow)), radius: look.glowRadius * point)
-        }
     }
 
     /// "value unit" in one line (fonts on a shared baseline), showing only one part.
@@ -387,29 +352,35 @@ struct HUDIdentityView: View {
 
 // MARK: - Editors
 
-/// The font editor of the field being edited, laid out like the reference video: the colour
-/// row (current colour, 「+」 any colour, 原色, swatches), then the 「陰影」 tab with its preset
-/// tiles, the effect's sliders and 「重置效果」 (text fields only), then 整體陰影 and 對比.
+/// 字體顏色（調色盤）、陰影、對比 for the field being edited.
 struct HUDStyleEditor: View {
     let itemTitle: String
     @Binding var style: HUDItemStyle
     let originalColor: HUDColor
-    /// The 「陰影」 effects apply to text fields (not to the charts, the gauge or the name group).
-    var supportsTextEffects = true
     let onApplyToAll: () -> Void
+
+    private var colorBinding: Binding<Color> {
+        Binding(get: { (style.color ?? originalColor).swiftUI },
+                set: { style.color = HUDColor($0) })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("「\(itemTitle)」字體設定")
+            Text("「\(itemTitle)」的字體顏色、陰影與對比")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(DepthStudioColors.muted)
-            HUDColorSwatchRow(style: $style, originalColor: originalColor)
-            if supportsTextEffects {
-                HUDTextEffectEditor(effect: $style.effect)
-                    .padding(10)
-                    .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 10) {
+                ColorPicker(selection: colorBinding, supportsOpacity: false) {
+                    Label("字體顏色", systemImage: "paintpalette").font(.caption)
+                }
+                .accessibilityIdentifier("style.color")
+                Button("原色") { style.color = nil }
+                    .font(.caption)
+                    .buttonStyle(.bordered).tint(DepthStudioColors.muted)
+                    .disabled(style.color == nil)
+                    .accessibilityIdentifier("style.originalColor")
             }
-            styleSlider("整體陰影", value: $style.shadow, range: HUDItemStyle.shadowRange, id: "style.shadow")
+            styleSlider("陰影", value: $style.shadow, range: HUDItemStyle.shadowRange, id: "style.shadow")
             styleSlider("對比", value: $style.contrast, range: HUDItemStyle.contrastRange, id: "style.contrast")
             HStack(spacing: 8) {
                 Button("套用到所有欄位", action: onApplyToAll)

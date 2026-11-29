@@ -432,7 +432,6 @@ struct ContentView: View {
                 HUDStyleEditor(itemTitle: HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "",
                                style: selectedStyleBinding,
                                originalColor: HUDSettings.originalColor(for: selectedHUDItem),
-                               supportsTextEffects: !["identityGroup", "profileBlock", "depthGauge"].contains(selectedHUDItem),
                                onApplyToAll: applySelectedStyleToAll)
 
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
@@ -638,7 +637,7 @@ struct ContentView: View {
     private func applySelectedStyleToAll() {
         let style = hudSettings.style(for: selectedHUDItem)
         for item in HUDItemDefinition.all { hudSettings.setStyle(style, for: item.id) }
-        statusMessage = "已將「\(HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "")」的字體設定（顏色、陰影效果、對比）套用到所有欄位。"
+        statusMessage = "已將「\(HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "")」的字體顏色、陰影與對比套用到所有欄位。"
     }
 
     private var currentRotation: Double { hudSettings.transforms[selectedHUDItem]?.rotation ?? 0 }

@@ -10,6 +10,8 @@ final class HUDLayoutUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
+        // Test material of this round (DS_MATERIAL, from TEST_RUNNER_DS_MATERIAL): the sample video.
+        app.launchEnvironment["DS_MATERIAL"] = ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "1"
         app.launchArguments += ["-uitest-reset"]
         app.launch()
         let splash = app.descendants(matching: .any)["launchAnimation"]

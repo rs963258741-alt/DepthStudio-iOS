@@ -13,6 +13,8 @@ final class Round4UITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
+        // Test material of this round (DS_MATERIAL, from TEST_RUNNER_DS_MATERIAL): the sample video.
+        app.launchEnvironment["DS_MATERIAL"] = ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "1"
         app.launchArguments += ["-uitest-reset", "-uitest-sample-video"]
         app.launch()
         let splash = app.descendants(matching: .any)["launchAnimation"]

@@ -10,6 +10,8 @@ final class SmartSyncUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
+        // Test material of this round (DS_MATERIAL, from TEST_RUNNER_DS_MATERIAL): the sample video.
+        app.launchEnvironment["DS_MATERIAL"] = ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "1"
         app.launchArguments += ["-uitest-reset", "-uitest-sample-video"]
         app.launch()
         let splash = app.descendants(matching: .any)["launchAnimation"]
@@ -271,11 +273,13 @@ final class SmartSyncUITests: XCTestCase {
         let dock = any("dockedPreview", in: app)
         let window = app.windows.firstMatch.frame
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        for _ in 0..<10 where !dock.exists {
-            if stage(app).frame.maxY < window.minY { break }
+        // Small steps: the dock appears once the whole preview (stage and its playback
+        // controls) is above the top, while the section still fills the screen.
+        for _ in 0..<16 where !dock.exists {
+            if stage(app).frame.maxY < window.minY - 600 { break }
             origin.withOffset(CGVector(dx: 8, dy: window.maxY - 150))
-                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: window.maxY - 400)),
-                       withVelocity: .slow, thenHoldForDuration: 0.3)
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: window.maxY - 300)),
+                       withVelocity: .slow, thenHoldForDuration: 0.4)
         }
         XCTAssertTrue(dock.waitForExistence(timeout: 5), "preview docked at the top while syncing")
         XCTAssertTrue(dock.buttons["playback.toggle"].exists, "with the playback controls")
@@ -294,11 +298,13 @@ final class SmartSyncUITests: XCTestCase {
         let dock = any("dockedPreview", in: app)
         let window = app.windows.firstMatch.frame
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        for _ in 0..<10 where !dock.exists {
-            if stage(app).frame.maxY < window.minY { break }
+        // Small steps: the dock appears once the whole preview (stage and its playback
+        // controls) is above the top, while the section still fills the screen.
+        for _ in 0..<16 where !dock.exists {
+            if stage(app).frame.maxY < window.minY - 600 { break }
             origin.withOffset(CGVector(dx: 8, dy: window.maxY - 150))
-                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: window.maxY - 400)),
-                       withVelocity: .slow, thenHoldForDuration: 0.3)
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: window.maxY - 300)),
+                       withVelocity: .slow, thenHoldForDuration: 0.4)
         }
         XCTAssertTrue(dock.waitForExistence(timeout: 5), "pool preview docked while editing the timeline")
         XCTAssertTrue(dock.buttons["playback.toggle"].exists, "with the playback controls")

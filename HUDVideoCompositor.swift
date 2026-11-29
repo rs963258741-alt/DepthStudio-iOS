@@ -230,8 +230,6 @@ final class HUDOverlayRenderer {
 
     private static func textBounds(of layer: CATextLayer) -> CGRect {
         let bounds = layer.bounds
-        // A text with a 「陰影」 effect is centred in a frame padded for the effect.
-        if let effectLayer = layer as? HUDEffectTextLayer, effectLayer.effect.isActive { return bounds }
         let width: CGFloat
         if let attributed = layer.string as? NSAttributedString {
             width = ceil(attributed.size().width)
@@ -304,16 +302,19 @@ final class HUDCompositionInstruction: NSObject, AVVideoCompositionInstructionPr
     }
 
     /// One output frame: the source frame placed in the output, black where it does not
-    /// reach, and the HUD of this time on top.
-    func frame(from source: CVPixelBuffer, at time: Double) -> CIImage {
+    /// reach (or for a time without a source frame), and the HUD of this time on top.
+    func frame(from source: CVPixelBuffer?, at time: Double) -> CIImage {
         let canvas = CGRect(origin: .zero, size: renderSize)
-        let sourceHeight = CGFloat(CVPixelBufferGetHeight(source))
-        // Core Image has its origin at the bottom left; the transform works top-left.
-        let flipIn = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: sourceHeight)
-        let flipOut = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: renderSize.height)
-        let video = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
-            .transformed(by: flipIn.concatenating(transform).concatenating(flipOut))
-        var image = video.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas))
+        var image = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
+        if let source {
+            let sourceHeight = CGFloat(CVPixelBufferGetHeight(source))
+            // Core Image has its origin at the bottom left; the transform works top-left.
+            let flipIn = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: sourceHeight)
+            let flipOut = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: renderSize.height)
+            let video = CIImage(cvPixelBuffer: source, options: [.colorSpace: NSNull()])
+                .transformed(by: flipIn.concatenating(transform).concatenating(flipOut))
+            image = video.composited(over: image)
+        }
         if let overlay { image = overlay.overlay(at: time).composited(over: image) }
         return image.cropped(to: canvas)
     }
@@ -327,6 +328,9 @@ final class HUDVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
                                               .cacheIntermediates: false])
     private let lock = NSLock()
     private var generation = 0
+    /// The last source frame, for composition times without one (the video track starting
+    /// after or ending before the audio, or a gap in a variable frame rate file).
+    private var lastSource: CVPixelBuffer?
 
     var sourcePixelBufferAttributes: [String: any Sendable]? {
         [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
@@ -369,10 +373,10 @@ final class HUDVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
             request.finish(with: HUDCompositorError.unexpectedInstruction)
             return
         }
-        guard let source = request.sourceFrame(byTrackID: instruction.sourceTrackID) else {
-            request.finish(with: HUDCompositorError.missingSourceFrame)
-            return
-        }
+        // A time without a source frame keeps the last frame (black before the first one)
+        // instead of failing the whole export.
+        let source = request.sourceFrame(byTrackID: instruction.sourceTrackID) ?? lastSource
+        if let source { lastSource = source }
         guard let output = request.renderContext.newPixelBuffer() else {
             request.finish(with: HUDCompositorError.noOutputBuffer)
             return
