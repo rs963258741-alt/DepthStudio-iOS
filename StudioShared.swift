@@ -155,6 +155,19 @@ struct HUDLiveDrag: Equatable {
     var point: HUDPoint
 }
 
+/// Takes touches in the field's frame plus `padding` around it (the frame itself, and so
+/// the layout and the accessibility frame, stays the same).
+struct HUDHitArea: ViewModifier {
+    let padding: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .contentShape(Rectangle())
+            .padding(-padding)
+    }
+}
+
 enum HUDDragTuning {
     /// Extra touch area around small fields (text), so every field is easy to pick up in
     /// every output shape (a 16:9 stage makes the labels only a few points tall).
