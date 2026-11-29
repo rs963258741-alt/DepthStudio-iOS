@@ -26,7 +26,8 @@ class PoolHUDConsistencyTests(unittest.TestCase):
     def test_every_item_has_position_visibility_preview_and_export(self):
         ids = item_ids()
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertGreaterEqual(len(ids), 15)
+        # 1.7: labels are part of their values; brand text, 蕉流自潛設計 and total distance removed.
+        self.assertGreaterEqual(len(ids), 9)
         self.assertEqual(dict_keys("positions"), set(ids))
         self.assertEqual(dict_keys("visibility"), set(ids))
         for item_id in ids:
@@ -41,7 +42,8 @@ class PoolHUDConsistencyTests(unittest.TestCase):
 
     def test_disciplines_and_footer_follow_the_design(self):
         self.assertIn('["DYN", "DYNB", "DNF"]', SETTINGS)
-        self.assertIn('footerText = "蕉流自潛設計"', SETTINGS)
+        # 1.7: the 蕉流自潛設計 field was removed at the user's request.
+        self.assertNotIn('id: "footerBrand"', SETTINGS)
 
 
 class PoolTimelineSourceTests(unittest.TestCase):

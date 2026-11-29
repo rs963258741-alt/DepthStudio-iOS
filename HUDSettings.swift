@@ -14,28 +14,22 @@ struct HUDItemDefinition: Identifiable, Hashable {
     let id: String
     let title: String
 
+    /// 1.7: each value and its label are one block (they move together); the brand text,
+    /// video time, chart title, device name and maximum depth fields were removed.
     static let all: [HUDItemDefinition] = [
-        .init(id: "hudBrand", title: "品牌文字"),
-        .init(id: "hudClock", title: "影片時間"),
         .init(id: "identityGroup", title: "姓名、國旗與潛水種類"),
         .init(id: "depthValue", title: "即時深度數值與單位"),
-        .init(id: "elapsedValue", title: "潛水時間數值"),
-        .init(id: "elapsedLabel", title: "潛水時間標籤"),
-        .init(id: "tempValue", title: "水溫數值"),
-        .init(id: "tempLabel", title: "水溫標籤"),
-        .init(id: "speedValue", title: "深度變化速度數值"),
-        .init(id: "speedLabel", title: "深度變化速度標籤"),
-        .init(id: "profileTitle", title: "深度曲線標題"),
+        .init(id: "elapsedValue", title: "潛水時間（數值與標籤）"),
+        .init(id: "tempValue", title: "水溫（數值與標籤）"),
+        .init(id: "speedValue", title: "深度變化速度（數值與標籤）"),
         .init(id: "profileBlock", title: "深度曲線圖"),
-        .init(id: "depthGauge", title: "垂直深度指示計"),
-        .init(id: "footerBrand", title: "裝置名稱"),
-        .init(id: "maxDepth", title: "最大深度")
+        .init(id: "depthGauge", title: "垂直深度指示計")
     ]
 
     /// Items shown only while the recorded dive covers the current video time. (The depth
-    /// unit is part of the depth value since 1.4, fixed at its bottom right.)
-    static let liveIDs: Set<String> = ["hudClock", "depthValue", "elapsedValue", "elapsedLabel",
-                                       "tempValue", "tempLabel", "speedValue", "speedLabel"]
+    /// unit is part of the depth value since 1.4, fixed at its bottom right; the labels are
+    /// part of their values since 1.7.)
+    static let liveIDs: Set<String> = ["depthValue", "elapsedValue", "tempValue", "speedValue"]
 }
 
 struct HUDCountryOption: Identifiable, Hashable {
@@ -77,30 +71,21 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
     var styles: [String: HUDItemStyle]
 
     init() {
+        // A value with its label is placed by the block's centre (between the old label
+        // and value positions).
         positions = [
-            "hudBrand": HUDPoint(x: 16, y: 3),
-            "hudClock": HUDPoint(x: 88, y: 3),
             "identityGroup": HUDPoint(x: 25, y: 76),
             "depthValue": HUDPoint(x: 20, y: 18),
-            "elapsedValue": HUDPoint(x: 55, y: 21),
-            "elapsedLabel": HUDPoint(x: 55, y: 15),
-            "tempValue": HUDPoint(x: 82, y: 21),
-            "tempLabel": HUDPoint(x: 82, y: 15),
-            "speedValue": HUDPoint(x: 82, y: 71),
-            "speedLabel": HUDPoint(x: 82, y: 78),
-            "profileTitle": HUDPoint(x: 30, y: 82),
+            "elapsedValue": HUDPoint(x: 55, y: 18),
+            "tempValue": HUDPoint(x: 82, y: 18),
+            "speedValue": HUDPoint(x: 82, y: 74),
             "profileBlock": HUDPoint(x: 50, y: 89),
-            "depthGauge": HUDPoint(x: 86, y: 46),
-            "footerBrand": HUDPoint(x: 17, y: 96),
-            "maxDepth": HUDPoint(x: 83, y: 96)
+            "depthGauge": HUDPoint(x: 86, y: 46)
         ]
         transforms = Dictionary(uniqueKeysWithValues: HUDItemDefinition.all.map { ($0.id, HUDTransform()) })
         visibility = [
-            "hudBrand": false, "hudClock": false, "identityGroup": true,
-            "depthValue": true, "elapsedValue": true,
-            "elapsedLabel": true, "tempValue": true, "tempLabel": true,
-            "speedValue": true, "speedLabel": true, "profileTitle": false,
-            "profileBlock": true, "depthGauge": true, "footerBrand": false, "maxDepth": false
+            "identityGroup": true, "depthValue": true, "elapsedValue": true, "tempValue": true,
+            "speedValue": true, "profileBlock": true, "depthGauge": true
         ]
         opacity = 0.90
         fontScale = 0.90
@@ -148,7 +133,8 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
     func mergingDefaults() -> HUDSettings {
         var result = self
         let defaults = HUDSettings()
-        // Fields that no longer exist (the separate 深度單位 of 1.3) are dropped.
+        // Fields that no longer exist (the separate 深度單位 of 1.3; the separate labels, brand
+        // text, video time, chart title, device name and maximum depth of 1.6) are dropped.
         let known = Set(HUDItemDefinition.all.map(\.id))
         result.positions = result.positions.filter { known.contains($0.key) }
         result.transforms = result.transforms.filter { known.contains($0.key) }
@@ -209,10 +195,6 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
     }
 
     /// The colour a field's 「原色」 refers to.
-    static func originalColor(for id: String) -> HUDColor {
-        switch id {
-        case "hudBrand", "elapsedLabel", "tempLabel", "speedLabel", "profileTitle", "footerBrand", "maxDepth": return .muted
-        default: return .white
-        }
-    }
+    /// (A value block's label keeps its own muted colour until a colour is chosen.)
+    static func originalColor(for id: String) -> HUDColor { .white }
 }

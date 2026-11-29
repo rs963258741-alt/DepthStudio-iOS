@@ -21,7 +21,8 @@ class DraggingTests(unittest.TestCase):
             item = item[:item.index(".position(") + 10]
             self.assertIn(".highPriorityGesture(dragGesture(", item)
             self.assertNotIn("onTapGesture", item, "a separate tap gesture swallowed short drags")
-            self.assertIn(".contentShape(Rectangle())", item)
+            # 1.7: the touch area is the item plus a margin (HUDHitArea's contentShape).
+            self.assertIn(".modifier(HUDHitArea(", item)
             self.assertIn(".allowsHitTesting(isEditing)", item)
             self.assertIn('accessibilityIdentifier("hud.\\(definition.id)")', item)
             self.assertIn("coordinateSpace: .global", hud)

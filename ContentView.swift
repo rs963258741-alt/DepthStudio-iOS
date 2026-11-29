@@ -53,6 +53,10 @@ struct ContentView: View {
     @State private var selectedPhotoVideo: PhotosPickerItem?
     @State private var diveRecord: DiveRecord? = Self.demoDiveRecord
     @State private var diveLogFileName: String? = "V8.18 示範資料"
+    /// The dives of a session log (a Garmin FIT of a whole freediving session), when it
+    /// holds more than one; the shown dive is chosen in 02 (1.7).
+    @State private var sessionDives: [DiveSessionSplitter.Dive] = []
+    @State private var selectedDiveNumber = 0
     @State private var diveLogFormat: String? = "示範潛水紀錄"
     @State private var videoURL: URL?
     /// The imported video's own file name (e.g. DJI_20261128.mp4), used to name exports.
@@ -230,6 +234,18 @@ struct ContentView: View {
     /// UI tests start with a generated video (launch argument -uitest-sample-video).
     private func loadSampleVideoForUITests() async {
         #if DEBUG
+        // -uitest-session-log: a generated session of three dives, like a Garmin FIT (1.7).
+        if UITestSupport.loadsSessionLog, sessionDives.isEmpty {
+            let dives = DiveSessionSplitter.dives(in: UITestSupport.sessionDiveRecord)
+            if let dive = dives.isEmpty ? nil : dives[DiveSessionSplitter.defaultIndex(of: dives)] {
+                sessionDives = dives
+                selectedDiveNumber = dive.number
+                diveRecord = dive.record
+                syncState.reset()
+                diveLogFileName = "uitest-session.fit"
+                diveLogFormat = "Garmin FIT"
+            }
+        }
         guard UITestSupport.loadsSampleVideo, videoURL == nil,
               let url = try? await UITestSupport.sampleVideoURL() else { return }
         applyImportedVideo(url, displayName: url.lastPathComponent)
@@ -541,6 +557,7 @@ struct ContentView: View {
     private var syncSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("02 / 潛水紀錄摘要與時間同步", subtitle: "選擇同步模式，一邊看影片一邊擷取時間點。")
+            if sessionDives.count >= 2 { divePicker }
             if let diveRecord {
                 DisclosureGroup(isExpanded: $summaryExpanded) {
                     diveSummary(diveRecord).padding(.top, 8)
@@ -558,6 +575,44 @@ struct ContentView: View {
         }
         .padding(14)
         .background(DepthStudioColors.card, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    /// Which dive of a session log is used (Garmin FIT with several dives).
+    private var divePicker: some View {
+        HStack(spacing: 8) {
+            Text("選擇潛水").font(.caption.weight(.semibold)).foregroundStyle(DepthStudioColors.muted)
+            Spacer(minLength: 4)
+            Menu {
+                Picker("選擇潛水", selection: Binding(get: { selectedDiveNumber }, set: selectDive)) {
+                    ForEach(sessionDives, id: \.number) { dive in
+                        Text(DiveSessionSplitter.title(of: dive)).tag(dive.number)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 5) {
+                    Text(sessionDives.first { $0.number == selectedDiveNumber }.map(DiveSessionSplitter.title) ?? "")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(DepthStudioColors.cyan)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(DepthStudioColors.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityIdentifier("dive.select")
+            .accessibilityLabel("選擇潛水")
+            .accessibilityValue(sessionDives.first { $0.number == selectedDiveNumber }.map(DiveSessionSplitter.title) ?? "")
+        }
+    }
+
+    private func selectDive(_ number: Int) {
+        guard number != selectedDiveNumber, let dive = sessionDives.first(where: { $0.number == number }) else { return }
+        selectedDiveNumber = number
+        diveRecord = dive.record
+        // The sync of the previous dive does not apply to this one.
+        syncState.reset()
+        statusMessage = "已切換到第 \(dive.number) 潛（最大 \(String(format: "%.1f", dive.maximumDepth)) m）。請重新設定時間同步。"
     }
 
     /// 「最大深度 30.0 m｜潛水時間 01:05」
@@ -823,15 +878,25 @@ struct ContentView: View {
                     record = try AtmosUDDFParser().parse(data: Data(contentsOf: localURL, options: .mappedIfSafe))
                     format = "ATMOS UDDF"
                 }
+                // A whole session (several dives) is split; the deepest dive is shown first.
+                let dives = DiveSessionSplitter.dives(in: record)
                 DispatchQueue.main.async {
-                    diveRecord = record
+                    sessionDives = dives
+                    if dives.isEmpty {
+                        diveRecord = record
+                        statusMessage = "\(format) 匯入成功：\(record.samples.count) 筆深度樣本。"
+                    } else {
+                        let dive = dives[DiveSessionSplitter.defaultIndex(of: dives)]
+                        selectedDiveNumber = dive.number
+                        diveRecord = dive.record
+                        statusMessage = "\(format) 匯入成功：這個紀錄含 \(dives.count) 次潛水，已顯示最深的第 \(dive.number) 潛（\(String(format: "%.1f", dive.maximumDepth)) m）；可在 02 選擇其他潛水。"
+                    }
                     // The previous log's sync does not apply to this one.
                     syncState.reset()
                     diveLogFileName = selectedURL.lastPathComponent
                     diveLogFormat = format
                     isImportingDiveLog = false
                     errorMessage = nil
-                    statusMessage = "\(format) 匯入成功：\(record.samples.count) 筆深度樣本。"
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -887,6 +952,7 @@ struct ContentView: View {
     }
 
     private func loadDemoData() {
+        sessionDives = []
         diveRecord = Self.demoDiveRecord
         syncState.reset()
         diveLogFileName = "V8.18 示範資料"
@@ -958,7 +1024,7 @@ struct ContentView: View {
         return String(format: "%02d:%02d", value / 60, value % 60)
     }
 
-    private static let demoDiveRecord: DiveRecord = {
+    static let demoDiveRecord: DiveRecord = {
         let depths: [Double] = [0, 2.3, 3, 3.3, 3.4, 3.9, 5, 5.7, 6.5, 7.7, 8.3, 8.8, 9.1, 9.9, 10.5, 11.2, 11.5, 11.9, 11.9, 11.9, 11.9, 11.2, 10.8, 10.1, 9.5, 8.8, 8.2, 7.5, 6.8, 5.9, 5.2, 4.3, 3.5, 2.7, 1.8, 0.9, 0]
         let samples = depths.enumerated().map { index, depth in
             DiveSample(id: index, elapsedSeconds: Double(index), depthMeters: depth, temperatureCelsius: 29.4)

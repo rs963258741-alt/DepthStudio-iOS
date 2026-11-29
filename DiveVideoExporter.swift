@@ -324,9 +324,16 @@ final class DiveVideoExporter {
                     }
             default:
                 guard let spec = Self.textSpec(for: item.id, maximumDepth: maximum, deviceName: settings.deviceName) else { continue }
-                let made = HUDLayerFactory.textItem(spec.text, look: spec.look, style: style, unit: unit,
+                let made: HUDTextItem
+                if let label = spec.label {
+                    made = HUDLayerFactory.labeledTextItem(spec.text, look: spec.look, label: label, labelLook: .label,
+                                                           labelFirst: spec.labelFirst, style: style, unit: unit,
+                                                           width: spec.live == nil ? nil : max(unit * 0.9, 10))
+                } else {
+                    made = HUDLayerFactory.textItem(spec.text, look: spec.look, style: style, unit: unit,
                                                     width: spec.live == nil ? nil : max(unit * 0.9, 10),
                                                     unitLabel: spec.unit)
+                }
                 if let live = spec.live {
                     HUDLayerFactory.addSampledText(to: made.texts, times: liveTimes, duration: videoDuration,
                                                    key: "hud-text-\(item.id)") { time in
@@ -359,25 +366,24 @@ final class DiveVideoExporter {
         var look: HUDTextLook
         var live: ((DiveReading) -> String)?
         var unit: String?
+        /// 1.7: the label is part of the value's block (above it, or below with labelFirst false).
+        var label: String? = nil
+        var labelFirst = true
     }
 
     static func textSpec(for id: String, maximumDepth: Double, deviceName: String) -> DepthTextSpec? {
         switch id {
-        case "hudBrand": return DepthTextSpec(text: "● FREEDIVE / MISSION 02", look: .brand)
-        case "hudClock": return DepthTextSpec(text: "00:00", look: .clock, live: { DiveVideoExporter.timeLabel($0.elapsedSeconds) })
         case "depthValue":
             return DepthTextSpec(text: "--.-", look: .depthValue, live: { String(format: "%.1f", $0.depthMeters) }, unit: "M")
-        case "elapsedValue": return DepthTextSpec(text: "--:--", look: .value, live: { DiveVideoExporter.timeLabel($0.elapsedSeconds) })
-        case "elapsedLabel": return DepthTextSpec(text: "DIVE TIME", look: .label)
+        case "elapsedValue":
+            return DepthTextSpec(text: "--:--", look: .value, live: { DiveVideoExporter.timeLabel($0.elapsedSeconds) },
+                                 label: "DIVE TIME")
         case "tempValue":
-            return DepthTextSpec(text: "--", look: .value, live: { $0.temperatureCelsius.map { String(format: "%.1f°", $0) } ?? "--" })
-        case "tempLabel": return DepthTextSpec(text: "WATER TEMP", look: .label)
+            return DepthTextSpec(text: "--", look: .value, live: { $0.temperatureCelsius.map { String(format: "%.1f°", $0) } ?? "--" },
+                                 label: "WATER TEMP")
         case "speedValue":
-            return DepthTextSpec(text: "0.0 m/s", look: .speed, live: { String(format: "%.1f m/s", $0.verticalSpeedMetersPerSecond ?? 0) })
-        case "speedLabel": return DepthTextSpec(text: "DEPTH / SEC", look: .label)
-        case "profileTitle": return DepthTextSpec(text: "DEPTH PROFILE  /  0 M ↓ MAX DEPTH", look: .title)
-        case "footerBrand": return DepthTextSpec(text: deviceName.isEmpty ? "DEPTH STUDIO" : deviceName.uppercased(), look: .small)
-        case "maxDepth": return DepthTextSpec(text: String(format: "MAX %.1f M", maximumDepth), look: .small)
+            return DepthTextSpec(text: "0.0 m/s", look: .speed, live: { String(format: "%.1f m/s", $0.verticalSpeedMetersPerSecond ?? 0) },
+                                 label: "DEPTH / SEC", labelFirst: false)
         default: return nil
         }
     }

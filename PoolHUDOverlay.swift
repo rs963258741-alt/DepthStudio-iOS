@@ -12,6 +12,8 @@ struct PoolHUDOverlay: View {
     let isEditing: Bool
 
     @State private var dragOrigins: [String: HUDPoint] = [:]
+    @State private var liveDrag: HUDLiveDrag?
+    @State private var lastSave = Date.distantPast
 
     private let cyan = HUDColor.cyan.swiftUI
 
@@ -20,14 +22,14 @@ struct PoolHUDOverlay: View {
             let size = proxy.size
             let unit = HUDMetrics.unit(for: size)
             ZStack(alignment: .topLeading) {
-                if isEditing, let selected = settings.positions[selectedItem] {
+                if isEditing, let selected = position(of: selectedItem) {
                     HUDSnapGuides(size: size, point: selected, verticalOffset: settings.verticalOffset)
                 }
 
                 ForEach(PoolHUDItemDefinition.all) { definition in
                     if (settings.visibility[definition.id] ?? true)
                         && (!PoolHUDItemDefinition.liveIDs.contains(definition.id) || reading != nil) {
-                        let point = settings.positions[definition.id] ?? HUDPoint(x: 50, y: 50)
+                        let point = position(of: definition.id) ?? HUDPoint(x: 50, y: 50)
                         let transform = settings.transforms[definition.id] ?? HUDTransform()
                         hudItem(definition.id, size: size, unit: unit)
                             .overlay {
@@ -38,7 +40,7 @@ struct PoolHUDOverlay: View {
                                         .allowsHitTesting(false)
                                 }
                             }
-                            .contentShape(Rectangle())
+                            .modifier(HUDHitArea(padding: HUDDragTuning.largeIDs.contains(definition.id) ? 0 : HUDDragTuning.hitPadding))
                             .scaleEffect(settings.fontScale * transform.scale)
                             .rotationEffect(.degrees(transform.rotation))
                             .opacity(settings.opacity)
@@ -76,8 +78,13 @@ struct PoolHUDOverlay: View {
                 .hudDropShadow(style, point: HUDMetrics.point(unit: unit))
         default:
             if let spec = textSpec(for: id) {
-                HUDTextView(text: reading.flatMap { spec.live?($0) } ?? placeholder(for: id, spec: spec),
-                            look: spec.look, style: style, unit: unit, unitLabel: spec.unit)
+                let text = reading.flatMap { spec.live?($0) } ?? placeholder(for: id, spec: spec)
+                if let label = spec.label {
+                    HUDLabeledValueView(value: text, valueLook: spec.look, label: label, labelLook: .label,
+                                        labelFirst: spec.labelFirst, style: style, unit: unit)
+                } else {
+                    HUDTextView(text: text, look: spec.look, style: style, unit: unit, unitLabel: spec.unit)
+                }
             }
         }
     }
@@ -98,14 +105,8 @@ struct PoolHUDOverlay: View {
     /// Texts without a timeline (no start/finish marked yet).
     private static func placeholderSpec(for id: String) -> PoolHUDLayerBuilder.TextSpec? {
         switch id {
-        case "hudBrand": return .init(text: "● FREEDIVE / POOL DYNAMIC", look: .brand)
         case "distanceValue": return .init(text: "0.0", look: .distanceValue, unit: "M")
-        case "elapsedLabel": return .init(text: "DIVE TIME", look: .label)
-        case "lapLabel": return .init(text: "LAP", look: .label)
-        case "speedLabel": return .init(text: "SPEED", look: .label)
         case "profileTitle": return .init(text: "DISTANCE  /  SPEED PROFILE", look: .title)
-        case "footerBrand": return .init(text: PoolHUDSettings.footerText, look: .small)
-        case "totalDistance": return .init(text: "TOTAL 0.0 M", look: .small)
         case "averageSpeed": return .init(text: "AVG 0.00 M/S", look: .small)
         default: return nil
         }
@@ -127,29 +128,48 @@ struct PoolHUDOverlay: View {
     /// because a quick flick can arrive as a single end event.
     private func dragGesture(id: String, size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .onChanged { value in moveItem(id, by: value.translation, size: size) }
-            .onEnded { value in
-                moveItem(id, by: value.translation, size: size)
-                dragOrigins[id] = nil
-            }
+            .onChanged { value in moveItem(id, by: value.translation, size: size, ended: false) }
+            .onEnded { value in moveItem(id, by: value.translation, size: size, ended: true) }
     }
 
-    private func moveItem(_ id: String, by translation: CGSize, size: CGSize) {
+    /// Where a field is drawn: its live position while it is dragged, else the saved one.
+    private func position(of id: String) -> HUDPoint? {
+        if let liveDrag, liveDrag.id == id { return liveDrag.point }
+        return settings.positions[id]
+    }
+
+    private func moveItem(_ id: String, by translation: CGSize, size: CGSize, ended: Bool) {
         guard isEditing, size.width > 0, size.height > 0 else { return }
-        selectedItem = id
+        if selectedItem != id { selectedItem = id }
         // A touch without movement only selects (no snapping jump).
-        guard abs(translation.width) >= 0.5 || abs(translation.height) >= 0.5 else { return }
+        guard abs(translation.width) >= 0.5 || abs(translation.height) >= 0.5 else {
+            if ended { finishDrag(id) }
+            return
+        }
         if dragOrigins[id] == nil {
             dragOrigins[id] = settings.positions[id] ?? HUDPoint(x: 50, y: 50)
         }
         guard let origin = dragOrigins[id] else { return }
-        // Snaps to the stage centre first (threshold 2% of stage), then to other fields' centres.
+        // Snaps to the stage centre first, then to other fields' centres, within the same
+        // distance on screen in every output shape.
         let others = PoolHUDItemDefinition.all
             .filter { $0.id != id && (settings.visibility[$0.id] ?? true) }
             .compactMap { settings.positions[$0.id] }
-        settings.positions[id] = HUDSnapping.snap(x: origin.x + Double(translation.width / size.width * 100),
-                                                  y: origin.y + Double(translation.height / size.height * 100),
-                                                  verticalOffset: settings.verticalOffset, others: others)
+        let point = HUDSnapping.snap(x: origin.x + Double(translation.width / size.width * 100),
+                                     y: origin.y + Double(translation.height / size.height * 100),
+                                     verticalOffset: settings.verticalOffset, others: others, size: size)
+        liveDrag = HUDLiveDrag(id: id, point: point)
+        let now = Date()
+        if ended || now.timeIntervalSince(lastSave) >= HUDDragTuning.saveInterval {
+            if settings.positions[id] != point { settings.positions[id] = point }
+            lastSave = now
+        }
+        if ended { finishDrag(id) }
+    }
+
+    private func finishDrag(_ id: String) {
+        dragOrigins[id] = nil
+        liveDrag = nil
     }
 }
 

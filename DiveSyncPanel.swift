@@ -103,22 +103,39 @@ struct DiveSyncPanel: View {
 
     // MARK: Mode and result
 
+    /// 1.7: the chosen mode in a smaller font on at most two lines (Chinese, then English).
     private var modePicker: some View {
         HStack(spacing: 10) {
             Text("同步模式").font(.subheadline.weight(.bold))
             Spacer(minLength: 4)
-            Picker("同步模式", selection: Binding(get: { state.mode }, set: { mode in
-                state.select(mode)
-                pickingWatchPoint = false
-                message = nil
-            })) {
-                ForEach(DiveSyncMode.allCases) { mode in
-                    Text("\(mode.title) \(mode.englishTitle)").tag(mode)
+            Menu {
+                Picker("同步模式", selection: Binding(get: { state.mode }, set: { mode in
+                    state.select(mode)
+                    pickingWatchPoint = false
+                    message = nil
+                })) {
+                    ForEach(DiveSyncMode.allCases) { mode in
+                        Text("\(mode.title) \(mode.englishTitle)").tag(mode)
+                    }
                 }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 5) {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(state.mode.title).font(.caption.weight(.bold))
+                        Text(state.mode.englishTitle).font(.caption2.weight(.semibold))
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(DepthStudioColors.cyan)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(DepthStudioColors.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
-            .pickerStyle(.menu)
-            .tint(DepthStudioColors.cyan)
             .accessibilityIdentifier("sync.mode")
+            .accessibilityLabel("同步模式")
+            .accessibilityValue("\(state.mode.title) \(state.mode.englishTitle)")
         }
     }
 
@@ -135,11 +152,10 @@ struct DiveSyncPanel: View {
             .accessibilityIdentifier("sync.delay")
     }
 
+    /// (1.7: the 「請先匯入影片」 reminder was removed; the capture buttons are simply
+    /// unavailable without a video.)
     @ViewBuilder
     private var availabilityNotes: some View {
-        if !hasVideo {
-            note("請先匯入影片：擷取影片時間、跳回時間點與雙時間軸需要影片。", systemImage: "video.slash")
-        }
         if landmarks == nil {
             note("請先匯入潛水紀錄（FIT／UDDF）：需要手錶的深度數據才能同步。", systemImage: "waveform.slash")
         }
@@ -176,74 +192,9 @@ struct DiveSyncPanel: View {
             anchorRow(.maximum, title: "抵達最大深度時間", required: true)
             anchorRow(.surface, title: "回到水面時間", required: false)
             pendingNotice
-            checksTable
+            // (1.7: the 同步誤差驗證 table was removed at the user's request.)
         }
         .disabled(landmarks == nil)
-    }
-
-    private var checksTable: some View {
-        let checks = state.checks(landmarks)
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("同步誤差驗證（以最大深度為基準）").font(.caption.weight(.bold))
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
-                GridRow {
-                    Text("時間點"); Text("手錶"); Text("影片"); Text("時間差")
-                }
-                .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(checks) { check in
-                    GridRow {
-                        Text(shortTitle(check.anchor))
-                        Text(check.watchTime.map(DiveSyncState.clock) ?? "—")
-                        Text(check.videoTime.map(DiveSyncState.clock) ?? "—")
-                        Text(check.difference.map(DiveSyncState.signedSeconds) ?? "—")
-                    }
-                    .font(.caption.monospacedDigit())
-                    if check.anchor != .maximum {
-                        GridRow {
-                            checkLevelText(check)
-                                .gridCellColumns(4)
-                        }
-                    }
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("sync.checks")
-            if checks.contains(where: { $0.level == .recheck }) {
-                Text("誤差超過 3 秒：影片可能經過剪輯或變速，單一時間偏移無法讓整段同步。建議使用未經剪接及變速的原始影片；App 不會修改手錶數據來強制對齊。")
-                    .font(.caption2).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text("誤差判定（0–1 秒良好、1–3 秒建議微調、3 秒以上建議重新確認）為初步建議，會受手錶取樣頻率、開始記錄的深度與數據品質影響。開始下潛／回到水面只在手錶確實記錄到水面時才能驗證。")
-                .font(.caption2).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .helpText()
-        }
-        .padding(10)
-        .background(DepthStudioColors.background, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func checkLevelText(_ check: SyncCheck) -> some View {
-        let color: Color
-        switch check.level {
-        case .good: color = .green
-        case .adjust: color = .yellow
-        case .recheck: color = .orange
-        case .notSet, .noData: color = .secondary
-        }
-        let errorText = check.error.map { "誤差 \(DiveSyncState.signedSeconds($0))：" } ?? ""
-        return Text("　\(errorText)\(check.level.text)")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .accessibilityIdentifier("sync.check.\(check.anchor.rawValue)")
-    }
-
-    private func shortTitle(_ anchor: SyncPoint) -> String {
-        switch anchor {
-        case .descentStart: return "開始下潛"
-        case .maximum: return "最大深度"
-        case .surface: return "回到水面"
-        case .point: return "定位點"
-        }
     }
 
     // MARK: 手動同步
@@ -395,6 +346,7 @@ struct DiveSyncPanel: View {
                     Text("最大深度停留 \(String(format: "%.0f", landmarks.holdDuration)) 秒（\(DiveSyncState.clock(landmarks.firstMaximumTime))–\(DiveSyncState.clock(landmarks.lastMaximumTime))）。影片時間請標記同一個事件：")
                         .font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .helpText()
                     Picker("手錶基準點", selection: Binding(get: { state.maximumEvent },
                                                          set: { state.setMaximumEvent($0, landmarks: landmarks) })) {
                         ForEach(MaximumDepthEvent.allCases) { event in Text(event.title).tag(event) }

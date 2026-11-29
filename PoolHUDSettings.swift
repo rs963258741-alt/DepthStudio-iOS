@@ -6,21 +6,17 @@ struct PoolHUDItemDefinition: Identifiable, Hashable {
     let id: String
     let title: String
 
+    /// 1.7: each value and its label are one block (they move together); the brand text,
+    /// 「蕉流自潛設計」 and total distance fields were removed.
     static let all: [PoolHUDItemDefinition] = [
-        .init(id: "hudBrand", title: "品牌文字"),
         .init(id: "hudClock", title: "影片時間"),
         .init(id: "identityGroup", title: "姓名、國旗與項目"),
         .init(id: "distanceValue", title: "累積距離數值與單位"),
-        .init(id: "elapsedValue", title: "閉氣時間數值"),
-        .init(id: "elapsedLabel", title: "閉氣時間標籤"),
-        .init(id: "lapValue", title: "目前趟次數值"),
-        .init(id: "lapLabel", title: "目前趟次標籤"),
-        .init(id: "speedValue", title: "估算速率數值"),
-        .init(id: "speedLabel", title: "估算速率標籤"),
+        .init(id: "elapsedValue", title: "閉氣時間（數值與標籤）"),
+        .init(id: "lapValue", title: "目前趟次（數值與標籤）"),
+        .init(id: "speedValue", title: "估算速率（數值與標籤）"),
         .init(id: "profileTitle", title: "距離／速率曲線標題"),
         .init(id: "profileBlock", title: "距離／速率雙曲線圖"),
-        .init(id: "footerBrand", title: "蕉流自潛設計"),
-        .init(id: "totalDistance", title: "總距離"),
         .init(id: "averageSpeed", title: "平均速率")
     ]
 
@@ -33,7 +29,6 @@ struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {
     static let storageKey = "depthstudio.native.pool-hud-settings.v1"
     /// Pool freediving disciplines: dynamic with fins, with bi-fins, and no fins.
     static let disciplines = ["DYN", "DYNB", "DNF"]
-    static let footerText = "蕉流自潛設計"
 
     var positions: [String: HUDPoint]
     var transforms: [String: HUDTransform]
@@ -49,30 +44,22 @@ struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {
     var styles: [String: HUDItemStyle]
 
     init() {
+        // A value with its label is placed by the block's centre.
         positions = [
-            "hudBrand": HUDPoint(x: 18, y: 3),
             "hudClock": HUDPoint(x: 88, y: 3),
             "identityGroup": HUDPoint(x: 27, y: 76),
             "distanceValue": HUDPoint(x: 24, y: 18),
-            "elapsedValue": HUDPoint(x: 62, y: 21),
-            "elapsedLabel": HUDPoint(x: 62, y: 15),
-            "lapValue": HUDPoint(x: 85, y: 21),
-            "lapLabel": HUDPoint(x: 85, y: 15),
-            "speedValue": HUDPoint(x: 82, y: 71),
-            "speedLabel": HUDPoint(x: 82, y: 66),
+            "elapsedValue": HUDPoint(x: 62, y: 18),
+            "lapValue": HUDPoint(x: 85, y: 18),
+            "speedValue": HUDPoint(x: 82, y: 68.5),
             "profileTitle": HUDPoint(x: 30, y: 82),
             "profileBlock": HUDPoint(x: 50, y: 89),
-            "footerBrand": HUDPoint(x: 17, y: 96),
-            "totalDistance": HUDPoint(x: 83, y: 96),
             "averageSpeed": HUDPoint(x: 82, y: 60)
         ]
         transforms = Dictionary(uniqueKeysWithValues: PoolHUDItemDefinition.all.map { ($0.id, HUDTransform()) })
         visibility = [
-            "hudBrand": false, "hudClock": false, "identityGroup": true,
-            "distanceValue": true, "elapsedValue": true,
-            "elapsedLabel": true, "lapValue": true, "lapLabel": true,
-            "speedValue": true, "speedLabel": true, "profileTitle": false,
-            "profileBlock": true, "footerBrand": true, "totalDistance": false,
+            "hudClock": false, "identityGroup": true, "distanceValue": true, "elapsedValue": true,
+            "lapValue": true, "speedValue": true, "profileTitle": false, "profileBlock": true,
             "averageSpeed": false
         ]
         opacity = 0.90
@@ -126,7 +113,8 @@ struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {
     func mergingDefaults() -> PoolHUDSettings {
         var result = self
         let defaults = PoolHUDSettings()
-        // Fields that no longer exist (the separate 距離單位 of 1.3) are dropped.
+        // Fields that no longer exist (the separate 距離單位 of 1.3; the separate labels, brand
+        // text, 蕉流自潛設計 and total distance of 1.6) are dropped.
         let known = Set(PoolHUDItemDefinition.all.map(\.id))
         result.positions = result.positions.filter { known.contains($0.key) }
         result.transforms = result.transforms.filter { known.contains($0.key) }
@@ -186,8 +174,7 @@ struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {
     /// The colour a field's 「原色」 refers to.
     static func originalColor(for id: String) -> HUDColor {
         switch id {
-        case "hudBrand", "elapsedLabel", "lapLabel", "speedLabel", "profileTitle", "footerBrand",
-             "totalDistance", "averageSpeed": return .muted
+        case "profileTitle", "averageSpeed": return .muted
         default: return .white
         }
     }

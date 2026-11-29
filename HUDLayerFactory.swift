@@ -147,6 +147,27 @@ enum HUDLayerFactory {
         return HUDTextItem(item: item, texts: texts)
     }
 
+    /// A value with its label as one block (1.7), the export twin of HUDLabeledValueView:
+    /// both texts centred horizontally, placed by HUDLabeledValueLayout. `texts` holds the
+    /// value's text layer (the one that changes with the video time).
+    static func labeledTextItem(_ value: String, look: HUDTextLook, label: String, labelLook: HUDTextLook,
+                                labelFirst: Bool, style: HUDItemStyle, unit: CGFloat,
+                                width: CGFloat? = nil) -> HUDTextItem {
+        let layout = HUDLabeledValueLayout(valueLook: look, labelLook: labelLook, unit: unit, labelFirst: labelFirst)
+        let valueItem = textItem(value, look: look, style: style, unit: unit, width: width)
+        let labelItem = textItem(label, look: labelLook, style: style, unit: unit)
+        let blockWidth = max(valueItem.item.bounds.width, labelItem.item.bounds.width)
+        let block = CALayer()
+        block.contentsScale = 1
+        block.bounds = CGRect(x: 0, y: 0, width: blockWidth, height: layout.height)
+        block.masksToBounds = false
+        labelItem.item.position = CGPoint(x: blockWidth / 2, y: layout.labelCenterY)
+        valueItem.item.position = CGPoint(x: blockWidth / 2, y: layout.valueCenterY)
+        block.addSublayer(labelItem.item)
+        block.addSublayer(valueItem.item)
+        return HUDTextItem(item: block, texts: valueItem.texts)
+    }
+
     /// A text layer whose text is built by `format` (an attributed string) from a plain
     /// value, also when the value changes over the video's time.
     static func formattedText(_ value: String, in rect: CGRect, lineFont: UIFont,

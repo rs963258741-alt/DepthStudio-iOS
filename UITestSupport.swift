@@ -17,6 +17,32 @@ enum UITestSupport {
 
     static var material: Int { Int(ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "") ?? 1 }
 
+    /// `-uitest-session-log`: depth mode starts with a session log of three dives (like a
+    /// Garmin FIT of a whole freediving session): 8 m, 15 m and 11 m, 1 s samples, surface
+    /// time between them.
+    static var loadsSessionLog: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uitest-session-log")
+    }
+
+    static var sessionDiveRecord: DiveRecord {
+        var samples: [DiveSample] = []
+        var time = 0.0
+        func add(_ depth: Double) {
+            samples.append(DiveSample(id: samples.count, elapsedSeconds: time, depthMeters: depth, temperatureCelsius: 27))
+            time += 1
+        }
+        for (maximum, length) in [(8.0, 30), (15.0, 50), (11.0, 40)] {
+            for _ in 0..<20 { add(0.1) }                        // surface
+            for second in 0...length {                         // a U-shaped dive
+                add(maximum * sin(Double.pi * Double(second) / Double(length)))
+            }
+        }
+        for _ in 0..<20 { add(0.1) }
+        return DiveRecord(manufacturer: "Garmin", computerModel: "Descent Test", serialNumber: nil,
+                          dateTime: "2026-11-29T08:00:00.000Z", durationSeconds: time - 1,
+                          maximumDepthMeters: 8, averageDepthMeters: nil, samples: samples)
+    }
+
     static func sampleVideoURL() async throws -> URL {
         let material = Self.material
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-sample-v1-m\(material).mp4")

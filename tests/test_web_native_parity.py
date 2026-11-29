@@ -16,6 +16,11 @@ EXPORTER = (ROOT / "DiveVideoExporter.swift").read_text(encoding="utf-8")
 MERGED_INTO_VALUE = {"depthUnit"}
 NATIVE_ONLY = {"depthGauge": (86.0, 46.0, True)}
 MOVED = {"depthValue": (20.0, 18.0)}
+# 1.7 (user request): each label is part of its value's block, placed by the block's centre,
+# and the brand text, video time, chart title, device name and maximum depth were removed.
+MERGED_INTO_VALUE |= {"elapsedLabel", "tempLabel", "speedLabel"}
+REMOVED = {"hudBrand", "hudClock", "profileTitle", "footerBrand", "maxDepth"}
+MOVED.update({"elapsedValue": (55.0, 18.0), "tempValue": (82.0, 18.0), "speedValue": (82.0, 74.0)})
 
 
 class WebV818NativeParityTests(unittest.TestCase):
@@ -24,7 +29,7 @@ class WebV818NativeParityTests(unittest.TestCase):
         hud_section = SETTINGS.split("struct HUDCountryOption", 1)[0]
         native_ids = re.findall(r'\.init\(id: "([A-Za-z0-9]+)"', hud_section)
         self.assertEqual(len(web_ids), 15)
-        self.assertEqual((set(web_ids) - MERGED_INTO_VALUE) | set(NATIVE_ONLY), set(native_ids))
+        self.assertEqual((set(web_ids) - MERGED_INTO_VALUE - REMOVED) | set(NATIVE_ONLY), set(native_ids))
         for item_id in native_ids:
             self.assertIn(f'case "{item_id}"', HUD + EXPORTER)
         # The unit is drawn with the depth value.
@@ -41,7 +46,7 @@ class WebV818NativeParityTests(unittest.TestCase):
             key: (float(x), float(y))
             for key, x, y in re.findall(r'"([A-Za-z0-9]+)": HUDPoint\(x: ([0-9.]+), y: ([0-9.]+)\)', SETTINGS)
         }
-        expected_layout = {key: value for key, value in web_layout.items() if key not in MERGED_INTO_VALUE}
+        expected_layout = {key: value for key, value in web_layout.items() if key not in MERGED_INTO_VALUE | REMOVED}
         expected_layout.update(MOVED)
         expected_layout.update({key: (x, y) for key, (x, y, _) in NATIVE_ONLY.items()})
         self.assertEqual(expected_layout, native_layout)
@@ -50,7 +55,7 @@ class WebV818NativeParityTests(unittest.TestCase):
         self.assertIsNotNone(visibility_match)
         web_visibility = {key: value == "true" for key, value in re.findall(r'([A-Za-z0-9]+):(true|false)', visibility_match.group(1))}
         native_visibility = {key: value == "true" for key, value in re.findall(r'"([A-Za-z0-9]+)": (true|false)', SETTINGS)}
-        expected_visibility = {key: value for key, value in web_visibility.items() if key not in MERGED_INTO_VALUE}
+        expected_visibility = {key: value for key, value in web_visibility.items() if key not in MERGED_INTO_VALUE | REMOVED}
         expected_visibility.update({key: shown for key, (_, _, shown) in NATIVE_ONLY.items()})
         self.assertEqual(expected_visibility, native_visibility)
 
@@ -71,8 +76,9 @@ class WebV818NativeParityTests(unittest.TestCase):
             self.assertIn(marker, CONTENT + sync)
         for action in ["恢復預設位置", "重設此項目", "全部顯示", "全部隱藏", "重設外觀"]:
             self.assertIn(action, CONTENT)
-        self.assertIn("(threshold 2% of stage)", HUD)
-        self.assertIn("static let threshold = 2.0", (ROOT / "StudioShared.swift").read_text(encoding="utf-8"))
+        # 1.7: the snap pull is a fixed distance on screen (the same in every output shape).
+        self.assertIn("others: others, size: size)", HUD)
+        self.assertIn("static let thresholdPoints = 6.0", (ROOT / "StudioShared.swift").read_text(encoding="utf-8"))
         self.assertIn("UserDefaults", SETTINGS)
 
     def test_native_has_video_data_import_preview_and_platform_export(self):

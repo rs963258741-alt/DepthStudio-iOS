@@ -124,6 +124,45 @@ enum HUDSnapping {
     }
 
     static func isCentered(_ value: Double) -> Bool { abs(value - center) < 0.001 }
+
+    /// 1.7: the same pull in every output shape — a fixed distance on the screen instead of
+    /// 2 % of each side (which was 12 pt tall in 9:16 but 4 pt in 16:9).
+    static let thresholdPoints = 6.0
+
+    /// `snap(x:y:…)` with the threshold in screen points for a stage of `size`.
+    static func snap(x: Double, y: Double, verticalOffset: Double, others: [HUDPoint], size: CGSize) -> HUDPoint {
+        let tx = thresholdPoints / Double(max(1, size.width)) * 100
+        let ty = thresholdPoints / Double(max(1, size.height)) * 100
+        var x = x
+        var y = y
+        var snappedX = false
+        var snappedY = false
+        if abs(x - center) < tx { x = center; snappedX = true }
+        if abs(y + verticalOffset - center) < ty { y = center - verticalOffset; snappedY = true }
+        for other in others {
+            if !snappedX, abs(x - other.x) < tx { x = other.x; snappedX = true }
+            if !snappedY, abs(y - other.y) < ty { y = other.y; snappedY = true }
+        }
+        return HUDPoint(x: min(99, max(1, x)), y: min(99, max(1, y)))
+    }
+}
+
+/// A HUD field being dragged: its position is drawn from here while the finger moves, and
+/// saved to the settings a few times a second and when the finger lifts (1.7). Writing the
+/// settings on every movement redrew the whole page and made dragging stick on the phone.
+struct HUDLiveDrag: Equatable {
+    var id: String
+    var point: HUDPoint
+}
+
+enum HUDDragTuning {
+    /// Extra touch area around small fields (text), so every field is easy to pick up in
+    /// every output shape (a 16:9 stage makes the labels only a few points tall).
+    static let hitPadding: CGFloat = 18
+    /// Seconds between saves of the position while dragging (the floating preview follows).
+    static let saveInterval: TimeInterval = 0.12
+    /// Large fields that need no extra touch area (and would cover their neighbours).
+    static let largeIDs: Set<String> = ["profileBlock", "depthGauge"]
 }
 
 enum HUDMetrics {

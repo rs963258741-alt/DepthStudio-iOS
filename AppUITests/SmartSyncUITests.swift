@@ -203,20 +203,76 @@ final class SmartSyncUITests: XCTestCase {
         typeTime("00:09", menu: "sync.surface.menu", in: app)
         waitFor(app.staticTexts["sync.message"], "label CONTAINS %@", "超過影片長度")
 
-        // The demo log starts at the surface (00:00): 15.5 s apart → recheck.
+        // Extra points are kept but do not change the offset. (1.7: the 同步誤差驗證 table
+        // was removed at the user's request.)
         typeTime("00:00.5", menu: "sync.descentStart.menu", in: app)
         waitFor(any("sync.descentStart.time", in: app), "value == %@", "00:00.5")
-        let check = app.staticTexts["sync.check.descentStart"]
-        XCTAssertTrue(check.waitForExistence(timeout: 5))
-        XCTAssertTrue(check.label.contains("建議重新確認"), check.label)
-        XCTAssertTrue(app.staticTexts["sync.check.surface"].label.contains("未設定"))
+        XCTAssertFalse(any("sync.checks", in: app).exists, "no 同步誤差驗證 table")
+        XCTAssertFalse(app.staticTexts["同步誤差驗證（以最大深度為基準）"].exists)
         XCTAssertEqual(delayLabel(app).label, "偏移 −15.0 秒", "extra points do not change the offset")
-        screenshot("advanced-sync-checks", app)
+        screenshot("advanced-sync", app)
 
         // Back to 智慧同步: the maximum time is kept.
         selectMode("智慧同步 Smart Sync", in: app)
         XCTAssertEqual(value(any("sync.maximum.time", in: app)), "00:02.0")
         XCTAssertEqual(delayLabel(app).label, "偏移 −15.0 秒")
+    }
+
+    // MARK: 1.7 changes
+
+    /// The mode is shown in a small font on two lines (Chinese, English); without a video
+    /// there is no 「請先匯入影片」 reminder.
+    func testCompactModeLabelAndNoVideoReminder() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DS_MATERIAL"] = ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "1"
+        app.launchArguments += ["-uitest-reset"]
+        app.launch()
+        let splash = app.descendants(matching: .any)["launchAnimation"]
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: splash)
+        wait(for: [gone], timeout: 15)
+        let card = app.buttons["進入深度潛水模式"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.tap()
+        let mode = any("sync.mode", in: app)
+        XCTAssertTrue(mode.waitForExistence(timeout: 10))
+        bringIntoView(mode, in: app, top: 470)
+        XCTAssertEqual(mode.value as? String, "智慧同步 Smart Sync")
+        print("[ui-test] mode label frame \(mode.frame)")
+        XCTAssertLessThanOrEqual(mode.frame.height, 44, "two short lines at most")
+        let reminder = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "請先匯入影片")).firstMatch
+        XCTAssertFalse(reminder.exists, "no video reminder")
+        screenshot("sync-mode-compact", app)
+    }
+
+    /// A Garmin-like session log (three dives) shows one dive as a U-shaped curve, the
+    /// deepest first, and another dive can be chosen.
+    func testSessionLogShowsOneDiveAndAnotherCanBeChosen() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DS_MATERIAL"] = ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "1"
+        app.launchArguments += ["-uitest-reset", "-uitest-sample-video", "-uitest-session-log"]
+        app.launch()
+        let splash = app.descendants(matching: .any)["launchAnimation"]
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: splash)
+        wait(for: [gone], timeout: 15)
+        enter("深度潛水", in: app)
+        let picker = any("dive.select", in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "dive picker for a session log")
+        bringIntoView(picker, in: app, top: 470)
+        XCTAssertTrue((picker.value as? String ?? "").hasPrefix("第 2 潛・最大 15.0 m"), picker.value as? String ?? "")
+        let line = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "最大深度 15.0 m")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5), "summary of the chosen dive")
+        screenshot("session-dive-2", app)
+
+        picker.tap()
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 1 潛")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "dive 1 in the menu")
+        first.tap()
+        waitFor(picker, "value BEGINSWITH %@", "第 1 潛・最大 8.0 m")
+        let other = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "最大深度 8.0 m")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "summary follows the chosen dive")
+        XCTAssertEqual(delayLabel(app).label, "偏移 0.0 秒", "the sync starts over for the new dive")
     }
 
     // MARK: 手動同步

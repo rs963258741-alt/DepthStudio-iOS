@@ -41,8 +41,9 @@ class HelpTextTests(unittest.TestCase):
         self.assertGreaterEqual(SYNC.count(".helpText("), 8)
 
     def test_errors_and_warnings_stay_visible(self):
-        # Error / warning texts are not marked as help.
-        warning = SYNC[SYNC.index("誤差超過 3 秒"):SYNC.index("誤差超過 3 秒") + 200]
+        # Error / warning texts are not marked as help. (1.7 removed the 同步誤差驗證 table
+        # and the 「請先匯入影片」 reminder at the user's request.)
+        warning = SYNC[SYNC.index("請先匯入潛水紀錄"):SYNC.index("請先匯入潛水紀錄") + 200]
         self.assertNotIn("helpText", warning)
         for view in (DEPTH, POOL):
             status = view[view.index("private var statusSection"):view.index("private var statusSection") + 500]

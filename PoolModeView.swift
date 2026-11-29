@@ -62,8 +62,11 @@ struct PoolModeView: View {
     @State private var statusMessage = "已載入示範數據（50 m 泳池、150 m）。匯入平潛影片後，依序標記出發、轉身與出水時間。"
     @State private var errorMessage: String?
 
+    /// The timeline of the marked times, built once per change of the marks or the AI
+    /// signal (the page asks for it several times per refresh; 1.7).
+    @State private var timelineCache = PoolTimelineCache()
     private var timelineResult: Result<PoolTimeline, Error> {
-        Result { try PoolTimeline(session: session, motion: motionSignal) }
+        timelineCache.result(session: session, motion: motionSignal)
     }
     private var timeline: PoolTimeline? { try? timelineResult.get() }
     private var canExport: Bool { videoURL != nil && timeline != nil && !isExporting }
@@ -506,8 +509,6 @@ struct PoolModeView: View {
                     .font(.caption.monospacedDigit())
                 }
             }
-            Text(speedSourceText(timeline))
-                .font(.caption2).foregroundStyle(.secondary)
             if let warning = timelineWarning(timeline) {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption.weight(.semibold))
@@ -742,18 +743,6 @@ struct PoolModeView: View {
         .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DepthStudioColors.background, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func speedSourceText(_ timeline: PoolTimeline) -> String {
-        let total = timeline.segmentSources.count
-        let ai = timeline.aiSegmentCount
-        if ai == total && total > 0 {
-            return "速率來源：AI 影像分析（各段距離以標記節點校正）。"
-        }
-        if ai > 0 {
-            return "速率來源：\(ai)／\(total) 段為 AI 影像分析，其餘為模擬浮動（約 ±0.01～0.3 m/s）。"
-        }
-        return "速率來源：模擬浮動（約 ±0.01～0.3 m/s，平均值等於各段實際平均速率）。可按「AI 即時速率分析」改用影像分析。"
     }
 
     private func runAIAnalysis() {
@@ -1217,6 +1206,21 @@ private struct PoolFloatingPreview: View {
                 isEditing: false
             )
         }
+    }
+}
+
+/// Remembers the last timeline built, keyed by the session (marks, pool length, final
+/// distance) and the AI signal it was built from.
+final class PoolTimelineCache {
+    private var key: (session: PoolSession, motion: PoolMotionSignal?)?
+    private var cached: Result<PoolTimeline, Error>?
+
+    func result(session: PoolSession, motion: PoolMotionSignal?) -> Result<PoolTimeline, Error> {
+        if let key, let cached, key.session == session, key.motion == motion { return cached }
+        let result = Result { try PoolTimeline(session: session, motion: motion) }
+        key = (session, motion)
+        cached = result
+        return result
     }
 }
 

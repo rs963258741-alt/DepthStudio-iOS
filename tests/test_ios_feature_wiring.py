@@ -39,10 +39,10 @@ class IOSFeatureWiringTests(unittest.TestCase):
         self.assertIn('launch_storyboard != "LaunchScreen"', PACKAGE)
 
     def test_all_web_hud_fields_are_defined_and_rendered(self):
-        expected = ["hudBrand", "hudClock", "identityGroup", "depthValue", "depthGauge",
-                    "elapsedValue", "elapsedLabel", "tempValue", "tempLabel",
-                    "speedValue", "speedLabel", "profileTitle", "profileBlock",
-                    "footerBrand", "maxDepth"]
+        # 1.7: labels are part of their values; brand, video time, chart title, device name
+        # and maximum depth were removed at the user's request.
+        expected = ["identityGroup", "depthValue", "depthGauge", "elapsedValue", "tempValue",
+                    "speedValue", "profileBlock"]
         for item_id in expected:
             self.assertIn(f'id: "{item_id}"', SETTINGS)
             # The preview draws text fields from the export's shared text specs

@@ -8,11 +8,11 @@ final class HUDLayoutUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(video: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         // Test material of this round (DS_MATERIAL, from TEST_RUNNER_DS_MATERIAL): the sample video.
         app.launchEnvironment["DS_MATERIAL"] = ProcessInfo.processInfo.environment["DS_MATERIAL"] ?? "1"
-        app.launchArguments += ["-uitest-reset"]
+        app.launchArguments += ["-uitest-reset"] + (video ? ["-uitest-sample-video"] : [])
         app.launch()
         let splash = app.descendants(matching: .any)["launchAnimation"]
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: splash)
@@ -97,15 +97,56 @@ final class HUDLayoutUITests: XCTestCase {
     func testEveryDepthHUDFieldCanBeDragged() {
         let app = launch()
         enter("深度潛水", in: app)
-        assertEveryFieldMoves(["depthValue", "elapsedValue", "elapsedLabel", "tempValue", "tempLabel",
-                               "speedValue", "speedLabel", "identityGroup", "profileBlock", "depthGauge"], in: app)
+        assertEveryFieldMoves(["depthValue", "elapsedValue", "tempValue", "speedValue",
+                               "identityGroup", "profileBlock", "depthGauge"], in: app)
+    }
+
+    /// 1.7: in every output shape a field follows the finger one-to-one (the same feel in
+    /// every shape), also when the touch starts just outside its small text.
+    private func assertFieldsFollowTheFingerInEveryShape(_ ids: [String], in app: XCUIApplication) {
+        continueAfterFailure = true
+        let stage = app.descendants(matching: .any)["previewStage"]
+        for shape in ["landscape169", "square", "portrait45", "original", "vertical916"] {
+            let button = app.buttons["aspect.\(shape)"]
+            XCTAssertTrue(button.waitForExistence(timeout: 30), "shape \(shape)")
+            bringIntoView(button, in: app)
+            button.tap()
+            for id in ids {
+                let item = field(id, in: app)
+                XCTAssertTrue(item.waitForExistence(timeout: 5), "\(shape) \(id)")
+                bringIntoView(item, in: app)
+                let before = item.frame
+                // Just below the text: inside the field's larger touch area.
+                let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+                    .withOffset(CGVector(dx: 0, dy: 5))
+                start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 30, dy: 20)),
+                            withVelocity: .slow, thenHoldForDuration: 0.2)
+                let after = item.frame
+                let dx = after.midX - before.midX, dy = after.midY - before.midY
+                print("[ui-test] drag \(shape) \(id): stage \(stage.frame.size), field \(before.size), moved (\(dx), \(dy)) for (30, 20)")
+                XCTAssertEqual(dx, 30, accuracy: 8, "\(shape) \(id): follows the finger horizontally")
+                XCTAssertEqual(dy, 20, accuracy: 8, "\(shape) \(id): follows the finger vertically")
+            }
+        }
+    }
+
+    func testDepthFieldsFollowTheFingerInEveryShape() {
+        let app = launch(video: true)
+        enter("深度潛水", in: app)
+        assertFieldsFollowTheFingerInEveryShape(["elapsedValue", "tempValue"], in: app)
+    }
+
+    func testPoolFieldsFollowTheFingerInEveryShape() {
+        let app = launch(video: true)
+        enter("泳池平潛", in: app)
+        assertFieldsFollowTheFingerInEveryShape(["elapsedValue", "lapValue"], in: app)
     }
 
     func testEveryPoolHUDFieldCanBeDragged() {
         let app = launch()
         enter("泳池平潛", in: app)
-        assertEveryFieldMoves(["distanceValue", "elapsedValue", "elapsedLabel", "lapValue", "lapLabel",
-                               "speedValue", "speedLabel", "identityGroup", "footerBrand", "profileBlock"], in: app)
+        assertEveryFieldMoves(["distanceValue", "elapsedValue", "lapValue", "speedValue",
+                               "identityGroup", "profileBlock"], in: app)
     }
 
     func testLayoutOffKeepsFieldsInPlaceAndSwitchStaysInSync() {

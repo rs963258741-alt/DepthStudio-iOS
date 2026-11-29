@@ -86,15 +86,19 @@ final class GarminFITParser {
 
         let computedMaximum = samples.map(\.depthMeters).max() ?? 0
         let computedAverage = Self.trapezoidalAverageDepth(samples)
-        let summary = messages.getDiveSummaryMesgs().first
-        let declaredMaximum = summary.flatMap { item -> Double? in
-            guard item.isMaxDepthValid() else { return nil }
-            return Self.validDepth(Double(item.getMaxDepth()), allowZero: false)
+        // A Garmin session file has one dive summary per dive (plus one for the session);
+        // the first one is only the first dive (1.6 showed 「MAX 11.7 M」 for a session with
+        // deeper dives). Use the deepest summary, and only when it agrees with the samples.
+        let summaries = messages.getDiveSummaryMesgs().compactMap { item -> (maximum: Double, average: Double?)? in
+            guard item.isMaxDepthValid(),
+                  let maximum = Self.validDepth(Double(item.getMaxDepth()), allowZero: false) else { return nil }
+            let average = item.isAvgDepthValid() ? Self.validDepth(Double(item.getAvgDepth()), allowZero: true) : nil
+            return (maximum, average)
         }
-        let declaredAverage = summary.flatMap { item -> Double? in
-            guard item.isAvgDepthValid() else { return nil }
-            return Self.validDepth(Double(item.getAvgDepth()), allowZero: true)
-        }
+        let deepestSummary = summaries.max { $0.maximum < $1.maximum }
+        let summaryMatches = deepestSummary.map { abs($0.maximum - computedMaximum) <= Self.summaryTolerance } ?? false
+        let declaredMaximum = summaryMatches ? deepestSummary?.maximum : nil
+        let declaredAverage = summaryMatches && summaries.count == 1 ? deepestSummary?.average : nil
 
         let fileID = messages.getFileIdMesgs().first
         let rawProductName = fileID.flatMap { item -> String? in
@@ -127,6 +131,10 @@ final class GarminFITParser {
             samples: samples
         )
     }
+
+    /// How far a dive summary's maximum may differ from the deepest sample (sensor peaks
+    /// between samples) and still be used.
+    static let summaryTolerance = 1.0
 
     private static func waterTemperature(from record: FITRecordMesg) -> Double? {
         for case let field as FITDeveloperField in record.getDeveloperFields() {

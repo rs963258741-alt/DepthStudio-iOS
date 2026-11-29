@@ -176,14 +176,13 @@ final class ExportPipelineTests: XCTestCase {
         print("[export-test] depth value region: own time \(own), other time \(other)")
         XCTAssertGreaterThan(other, own + 4, "the depth value must change between 1.5 s and 3.0 s")
 
-        // DIVE TIME, WATER TEMP, the labels, the name and the chart are drawn: in the HUD
-        // itself and in the exported frame (compared with the bare video frame).
+        // DIVE TIME, WATER TEMP and the speed (each with its label since 1.7), the name and
+        // the chart are drawn: in the HUD itself and in the exported frame.
         let overlay = try XCTUnwrap(renderer.still(at: 1.5))
         let bareBackground = try await sourceFrame(source, at: 1.5, size: size)
         let exportedFrame = try await exportedFrame(result, at: 1.5)
         let bare = try XCTUnwrap(Self.bitmap(bareBackground, size: size, colorSpace: exportedFrame.colorSpace))
-        for id in ["elapsedValue", "elapsedLabel", "tempValue", "tempLabel", "speedValue", "speedLabel",
-                   "identityGroup", "profileBlock", "depthGauge"] {
+        for id in ["elapsedValue", "tempValue", "speedValue", "identityGroup", "profileBlock", "depthGauge"] {
             let region = id == "profileBlock"
                 ? PixelCompare.region(around: settings.positions[id]!, halfWidth: 0.42, halfHeight: 0.08)
                 : id == "depthGauge"
@@ -286,7 +285,7 @@ final class ExportPipelineTests: XCTestCase {
         let background = try await TestVideoFactory.frame(of: source, at: 2.5)
         let timeline = try makePoolTimeline()
         var settings = PoolHUDSettings()
-        settings.visibility["totalDistance"] = true
+        settings.visibility["profileTitle"] = true
         settings.visibility["averageSpeed"] = true
         settings.setStyle(HUDItemStyle(color: HUDColor(red: 1, green: 0.4, blue: 0.6), shadow: 1), for: "lapValue")
 

@@ -144,7 +144,7 @@ final class PresetTests: XCTestCase {
 
         settings.positions["tempValue"] = HUDPoint(x: 70, y: 60)
         settings.setStyle(HUDItemStyle(color: HUDColor(red: 0, green: 1, blue: 0)), for: "tempValue")
-        settings.visibility["maxDepth"] = true
+        settings.visibility["depthGauge"] = false
         settings.fontScale = 0.8
         settings.savePreset(2, in: store)
         XCTAssertEqual(HUDSettings.savedPresetSlots(in: store), [1, 2])
@@ -154,12 +154,12 @@ final class PresetTests: XCTestCase {
         XCTAssertEqual(fresh.positions["tempValue"], HUDPoint(x: 20, y: 30))
         XCTAssertEqual(fresh.style(for: "tempValue"), HUDItemStyle(shadow: 0.7))
         XCTAssertEqual(fresh.fontScale, 1.2, accuracy: 0.0001)
-        XCTAssertEqual(fresh.visibility["maxDepth"], false)
+        XCTAssertEqual(fresh.visibility["depthGauge"], true)
 
         XCTAssertTrue(fresh.applyPreset(2, using: store))
         XCTAssertEqual(fresh.positions["tempValue"], HUDPoint(x: 70, y: 60))
         XCTAssertEqual(fresh.style(for: "tempValue").color, HUDColor(red: 0, green: 1, blue: 0))
-        XCTAssertEqual(fresh.visibility["maxDepth"], true)
+        XCTAssertEqual(fresh.visibility["depthGauge"], false)
         XCTAssertEqual(fresh.fontScale, 0.8, accuracy: 0.0001)
 
         // 「恢復預設位置」 uses preset 1's positions only.

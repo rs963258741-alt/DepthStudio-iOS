@@ -310,6 +310,62 @@ struct HUDTextView: View {
     }
 }
 
+/// Geometry of a value with its label as one block (1.7: 潛水時間, 水溫, 深度變化速度 …):
+/// the label and the value centred on each other, one above the other, with line heights
+/// and the gap in HUD units. Shared by the preview (HUDLabeledValueView) and the export
+/// (HUDLayerFactory.labeledTextItem), so both place the two texts the same way.
+struct HUDLabeledValueLayout {
+    let labelHeight: CGFloat
+    let valueHeight: CGFloat
+    let gap: CGFloat
+    let labelFirst: Bool
+
+    init(valueLook: HUDTextLook, labelLook: HUDTextLook, unit: CGFloat, labelFirst: Bool) {
+        labelHeight = labelLook.uiFont(unit: unit).lineHeight
+        valueHeight = valueLook.uiFont(unit: unit).lineHeight
+        gap = unit * 0.006
+        self.labelFirst = labelFirst
+    }
+
+    var height: CGFloat { labelHeight + gap + valueHeight }
+    /// Centres of the two texts from the block's top.
+    var labelCenterY: CGFloat { labelFirst ? labelHeight / 2 : valueHeight + gap + labelHeight / 2 }
+    var valueCenterY: CGFloat { labelFirst ? labelHeight + gap + valueHeight / 2 : valueHeight / 2 }
+}
+
+/// A value and its label in one block: they move, scale and rotate together.
+struct HUDLabeledValueView: View {
+    let value: String
+    let valueLook: HUDTextLook
+    let label: String
+    let labelLook: HUDTextLook
+    let labelFirst: Bool
+    let style: HUDItemStyle
+    let unit: CGFloat
+
+    var body: some View {
+        let layout = HUDLabeledValueLayout(valueLook: valueLook, labelLook: labelLook, unit: unit, labelFirst: labelFirst)
+        VStack(spacing: layout.gap) {
+            if labelFirst {
+                labelText(layout)
+                valueText(layout)
+            } else {
+                valueText(layout)
+                labelText(layout)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func labelText(_ layout: HUDLabeledValueLayout) -> some View {
+        HUDTextView(text: label, look: labelLook, style: style, unit: unit).frame(height: layout.labelHeight)
+    }
+
+    private func valueText(_ layout: HUDLabeledValueLayout) -> some View {
+        HUDTextView(text: value, look: valueLook, style: style, unit: unit).frame(height: layout.valueHeight)
+    }
+}
+
 /// Flag + name + type (CWTB / DYNB …) as one group.
 struct HUDIdentityView: View {
     let name: String

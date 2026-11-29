@@ -16,6 +16,8 @@ struct DiveHUDOverlay: View {
     let isEditing: Bool
 
     @State private var dragOrigins: [String: HUDPoint] = [:]
+    @State private var liveDrag: HUDLiveDrag?
+    @State private var lastSave = Date.distantPast
 
     private let cyan = HUDColor.cyan.swiftUI
 
@@ -24,14 +26,14 @@ struct DiveHUDOverlay: View {
             let size = proxy.size
             let unit = HUDMetrics.unit(for: size)
             ZStack(alignment: .topLeading) {
-                if isEditing, let selected = settings.positions[selectedItem] {
+                if isEditing, let selected = position(of: selectedItem) {
                     HUDSnapGuides(size: size, point: selected, verticalOffset: settings.verticalOffset)
                 }
 
                 ForEach(HUDItemDefinition.all) { definition in
                     if (settings.visibility[definition.id] ?? true)
                         && (!HUDItemDefinition.liveIDs.contains(definition.id) || reading != nil) {
-                        let point = settings.positions[definition.id] ?? HUDPoint(x: 50, y: 50)
+                        let point = position(of: definition.id) ?? HUDPoint(x: 50, y: 50)
                         let transform = settings.transforms[definition.id] ?? HUDTransform()
                         hudItem(definition.id, size: size, unit: unit)
                             .overlay {
@@ -42,7 +44,7 @@ struct DiveHUDOverlay: View {
                                         .allowsHitTesting(false)
                                 }
                             }
-                            .contentShape(Rectangle())
+                            .modifier(HUDHitArea(padding: HUDDragTuning.largeIDs.contains(definition.id) ? 0 : HUDDragTuning.hitPadding))
                             .scaleEffect(settings.fontScale * transform.scale)
                             .rotationEffect(.degrees(transform.rotation))
                             .opacity(settings.opacity)
@@ -83,8 +85,13 @@ struct DiveHUDOverlay: View {
                            depth: reading?.depthMeters, style: style)
         default:
             if let spec = DiveVideoExporter.textSpec(for: id, maximumDepth: maximumDepth, deviceName: deviceName) {
-                HUDTextView(text: reading.flatMap { spec.live?($0) } ?? previewText(id, spec: spec),
-                            look: spec.look, style: style, unit: unit, unitLabel: spec.unit)
+                let text = reading.flatMap { spec.live?($0) } ?? previewText(id, spec: spec)
+                if let label = spec.label {
+                    HUDLabeledValueView(value: text, valueLook: spec.look, label: label, labelLook: .label,
+                                        labelFirst: spec.labelFirst, style: style, unit: unit)
+                } else {
+                    HUDTextView(text: text, look: spec.look, style: style, unit: unit, unitLabel: spec.unit)
+                }
             }
         }
     }
@@ -115,29 +122,48 @@ struct DiveHUDOverlay: View {
     /// because a quick flick can arrive as a single end event.
     private func dragGesture(id: String, size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .onChanged { value in moveItem(id, by: value.translation, size: size) }
-            .onEnded { value in
-                moveItem(id, by: value.translation, size: size)
-                dragOrigins[id] = nil
-            }
+            .onChanged { value in moveItem(id, by: value.translation, size: size, ended: false) }
+            .onEnded { value in moveItem(id, by: value.translation, size: size, ended: true) }
     }
 
-    private func moveItem(_ id: String, by translation: CGSize, size: CGSize) {
+    /// Where a field is drawn: its live position while it is dragged, else the saved one.
+    private func position(of id: String) -> HUDPoint? {
+        if let liveDrag, liveDrag.id == id { return liveDrag.point }
+        return settings.positions[id]
+    }
+
+    private func moveItem(_ id: String, by translation: CGSize, size: CGSize, ended: Bool) {
         guard isEditing, size.width > 0, size.height > 0 else { return }
-        selectedItem = id
+        if selectedItem != id { selectedItem = id }
         // A touch without movement only selects (no snapping jump).
-        guard abs(translation.width) >= 0.5 || abs(translation.height) >= 0.5 else { return }
+        guard abs(translation.width) >= 0.5 || abs(translation.height) >= 0.5 else {
+            if ended { finishDrag(id) }
+            return
+        }
         if dragOrigins[id] == nil {
             dragOrigins[id] = settings.positions[id] ?? HUDPoint(x: 50, y: 50)
         }
         guard let origin = dragOrigins[id] else { return }
-        // Snaps to the stage centre first (threshold 2% of stage), then to other fields' centres.
+        // Snaps to the stage centre first, then to other fields' centres, within the same
+        // distance on screen in every output shape.
         let others = HUDItemDefinition.all
             .filter { $0.id != id && (settings.visibility[$0.id] ?? true) }
             .compactMap { settings.positions[$0.id] }
-        settings.positions[id] = HUDSnapping.snap(x: origin.x + Double(translation.width / size.width * 100),
-                                                  y: origin.y + Double(translation.height / size.height * 100),
-                                                  verticalOffset: settings.verticalOffset, others: others)
+        let point = HUDSnapping.snap(x: origin.x + Double(translation.width / size.width * 100),
+                                     y: origin.y + Double(translation.height / size.height * 100),
+                                     verticalOffset: settings.verticalOffset, others: others, size: size)
+        liveDrag = HUDLiveDrag(id: id, point: point)
+        let now = Date()
+        if ended || now.timeIntervalSince(lastSave) >= HUDDragTuning.saveInterval {
+            if settings.positions[id] != point { settings.positions[id] = point }
+            lastSave = now
+        }
+        if ended { finishDrag(id) }
+    }
+
+    private func finishDrag(_ id: String) {
+        dragOrigins[id] = nil
+        liveDrag = nil
     }
 }
 

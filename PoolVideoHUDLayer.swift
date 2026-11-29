@@ -42,6 +42,9 @@ struct PoolHUDLayerBuilder {
         var live: ((PoolReading) -> String)? = nil
         /// Drawn at the value's bottom right as part of the same field (the distance's "M").
         var unit: String? = nil
+        /// 1.7: the label is part of the value's block (above it).
+        var label: String? = nil
+        var labelFirst = true
     }
 
     func makeLayer(size: CGSize) -> CALayer {
@@ -67,9 +70,16 @@ struct PoolHUDLayerBuilder {
                                      unit: unit, style: style)
             default:
                 guard let spec = textSpec(for: item.id) else { continue }
-                let made = HUDLayerFactory.textItem(spec.text, look: spec.look, style: style, unit: unit,
+                let made: HUDTextItem
+                if let label = spec.label {
+                    made = HUDLayerFactory.labeledTextItem(spec.text, look: spec.look, label: label, labelLook: .label,
+                                                           labelFirst: spec.labelFirst, style: style, unit: unit,
+                                                           width: spec.live == nil ? nil : max(unit * 0.9, 10))
+                } else {
+                    made = HUDLayerFactory.textItem(spec.text, look: spec.look, style: style, unit: unit,
                                                     width: spec.live == nil ? nil : max(unit * 0.9, 10),
                                                     unitLabel: spec.unit)
+                }
                 if let live = spec.live {
                     HUDLayerFactory.addSampledText(to: made.texts, times: item.id == "hudClock" ? clockTimes : swimTimes,
                                                    duration: videoDuration, key: "pool-text-\(item.id)") { time in
@@ -93,19 +103,15 @@ struct PoolHUDLayerBuilder {
     /// Text of a pool HUD field, with the look the preview uses.
     func textSpec(for id: String) -> TextSpec? {
         switch id {
-        case "hudBrand": return TextSpec(text: "● FREEDIVE / POOL DYNAMIC", look: .brand)
         case "hudClock": return TextSpec(text: "00:00", look: .clock, live: { PoolFormat.clock($0.videoTime) })
         case "distanceValue":
             return TextSpec(text: "0.0", look: .distanceValue, live: { PoolFormat.distance($0.distance) }, unit: "M")
-        case "elapsedValue": return TextSpec(text: "00:00", look: .value, live: { PoolFormat.clock($0.elapsedSeconds) })
-        case "elapsedLabel": return TextSpec(text: "DIVE TIME", look: .label)
-        case "lapValue": return TextSpec(text: "01 / 01", look: .value, live: { PoolFormat.lap($0) })
-        case "lapLabel": return TextSpec(text: "LAP", look: .label)
-        case "speedValue": return TextSpec(text: "0.00 m/s", look: .speed, live: { "\(PoolFormat.speed($0.speed)) m/s" })
-        case "speedLabel": return TextSpec(text: "SPEED", look: .label)
+        case "elapsedValue":
+            return TextSpec(text: "00:00", look: .value, live: { PoolFormat.clock($0.elapsedSeconds) }, label: "DIVE TIME")
+        case "lapValue": return TextSpec(text: "01 / 01", look: .value, live: { PoolFormat.lap($0) }, label: "LAP")
+        case "speedValue":
+            return TextSpec(text: "0.00 m/s", look: .speed, live: { "\(PoolFormat.speed($0.speed)) m/s" }, label: "SPEED")
         case "profileTitle": return TextSpec(text: "DISTANCE  /  SPEED PROFILE", look: .title)
-        case "footerBrand": return TextSpec(text: PoolHUDSettings.footerText, look: .small)
-        case "totalDistance": return TextSpec(text: "TOTAL \(PoolFormat.distance(timeline.finalDistance)) M", look: .small)
         case "averageSpeed": return TextSpec(text: "AVG \(PoolFormat.speed(timeline.averageSpeed)) M/S", look: .small)
         default: return nil
         }
