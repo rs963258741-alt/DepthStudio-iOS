@@ -39,7 +39,7 @@ run_tests() {  # name, extra xcodebuild args...
   rm -rf "$bundle"
   echo "==== $name ====" | tee -a "$LOG"
   xcodebuild "$@" "${COMMON[@]}" -resultBundlePath "$bundle" 2>&1 \
-    | tee -a "$LOG" | grep --line-buffered -E "Test Case .*(passed|failed|skipped)|: error: |Restarting after|\[export-test\]|\[ui-test\]|^\*\* [A-Z ]+ \*\*"
+    | tee -a "$LOG" | grep --line-buffered -E "Test Case .*(passed|failed|skipped)|: error: |Restarting after|\[export-test\]|\[fps-test\]|\[ui-test\]|^\*\* [A-Z ]+ \*\*"
   local status=${PIPESTATUS[0]}
   xcrun xcresulttool get test-results tests --path "$bundle" > "$ARTIFACTS/$name-results.json" 2>/dev/null || true
   # Screenshots and crash logs recorded in the result bundle.

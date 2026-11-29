@@ -84,6 +84,126 @@ enum TestVideoFactory {
         guard writer.status == .completed else { throw Failure.writer(writer.error?.localizedDescription ?? "finish") }
     }
 
+    /// A video with any frame duration (e.g. 1001/60000 s for 59.94 fps) and, optionally, an
+    /// AAC audio track of `audioDuration` seconds (phone videos often have audio a little
+    /// longer than the video). Video and audio are written interleaved, like a camera does.
+    static func makeMovie(url: URL, size: CGSize, duration: Double, frameDuration: CMTime,
+                          audioDuration: Double? = nil, codec: AVVideoCodecType = .h264) async throws {
+        try? FileManager.default.removeItem(at: url)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: codec,
+            AVVideoWidthKey: Int(size.width),
+            AVVideoHeightKey: Int(size.height)
+        ])
+        video.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
+            kCVPixelBufferWidthKey as String: Int(size.width),
+            kCVPixelBufferHeightKey as String: Int(size.height)
+        ])
+        guard writer.canAdd(video) else { throw Failure.writer("cannot add video input") }
+        writer.add(video)
+
+        let sampleRate = 44_100.0
+        var audio: AVAssetWriterInput?
+        if audioDuration != nil {
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: sampleRate,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 64_000
+            ])
+            input.expectsMediaDataInRealTime = false
+            guard writer.canAdd(input) else { throw Failure.writer("cannot add audio input") }
+            writer.add(input)
+            audio = input
+        }
+        guard writer.startWriting() else { throw Failure.writer(writer.error?.localizedDescription ?? "startWriting") }
+        writer.startSession(atSourceTime: .zero)
+
+        let frameCount = max(1, Int((duration / frameDuration.seconds).rounded()))
+        let videoDone = AsyncFlag(), audioDone = AsyncFlag()
+        let videoQueue = DispatchQueue(label: "test.video.writer"), audioQueue = DispatchQueue(label: "test.audio.writer")
+        let failure = AsyncFlag()
+        let frames = AsyncCounter()
+        video.requestMediaDataWhenReady(on: videoQueue) {
+            while video.isReadyForMoreMediaData && frames.value < frameCount {
+                let frame = frames.value
+                guard let pool = adaptor.pixelBufferPool else { failure.set(); break }
+                var created: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &created)
+                guard let buffer = created else { failure.set(); break }
+                let time = CMTimeMultiply(frameDuration, multiplier: Int32(frame))
+                draw(into: buffer, size: size, time: time.seconds)
+                if !adaptor.append(buffer, withPresentationTime: time) { failure.set(); break }
+                frames.add(1)
+            }
+            if (frames.value >= frameCount || failure.isSet) && !videoDone.isSet {
+                video.markAsFinished()
+                videoDone.set()
+            }
+        }
+        if let audio, let audioDuration {
+            let totalSamples = Int(audioDuration * sampleRate)
+            let written = AsyncCounter()
+            audio.requestMediaDataWhenReady(on: audioQueue) {
+                while audio.isReadyForMoreMediaData && written.value < totalSamples {
+                    let count = min(1024, totalSamples - written.value)
+                    guard let sample = toneSample(start: written.value, count: count, sampleRate: sampleRate),
+                          audio.append(sample) else { failure.set(); break }
+                    written.add(count)
+                }
+                if (written.value >= totalSamples || failure.isSet) && !audioDone.isSet {
+                    audio.markAsFinished()
+                    audioDone.set()
+                }
+            }
+        } else {
+            audioDone.set()
+        }
+        let deadline = Date().addingTimeInterval(300)
+        while !(videoDone.isSet && audioDone.isSet) {
+            if Date() > deadline { failure.set(); break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        if failure.isSet { writer.cancelWriting(); throw Failure.writer(writer.error?.localizedDescription ?? "append") }
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw Failure.writer(writer.error?.localizedDescription ?? "finish") }
+    }
+
+    /// 16-bit mono PCM of a quiet 440 Hz tone.
+    private static func toneSample(start: Int, count: Int, sampleRate: Double) -> CMSampleBuffer? {
+        var description = AudioStreamBasicDescription(
+            mSampleRate: sampleRate, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+            mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1,
+            mBitsPerChannel: 16, mReserved: 0)
+        var format: CMAudioFormatDescription?
+        guard CMAudioFormatDescriptionCreate(allocator: nil, asbd: &description, layoutSize: 0, layout: nil,
+                                             magicCookieSize: 0, magicCookie: nil, extensions: nil,
+                                             formatDescriptionOut: &format) == noErr, let format else { return nil }
+        let samples = (0..<count).map { index -> Int16 in
+            Int16(2000 * sin(2 * Double.pi * 440 * Double(start + index) / sampleRate))
+        }
+        var block: CMBlockBuffer?
+        let bytes = count * 2
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes,
+                                                 blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
+                                                 dataLength: bytes, flags: 0, blockBufferOut: &block) == noErr,
+              let block else { return nil }
+        let copied = samples.withUnsafeBytes { raw in
+            CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: bytes)
+        }
+        guard copied == noErr else { return nil }
+        var sample: CMSampleBuffer?
+        let status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
+            allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: count,
+            presentationTimeStamp: CMTime(value: CMTimeValue(start), timescale: CMTimeScale(sampleRate)),
+            packetDescriptions: nil, sampleBufferOut: &sample)
+        return status == noErr ? sample : nil
+    }
+
     private static func draw(into buffer: CVPixelBuffer, size: CGSize, time: Double) {
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
@@ -134,6 +254,22 @@ enum TestVideoFactory {
         let rect = CGRect(origin: .zero, size: natural).applying(transform)
         return CGSize(width: abs(rect.width), height: abs(rect.height))
     }
+}
+
+/// A thread-safe one-way flag for the writer callbacks.
+final class AsyncFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func set() { lock.lock(); value = true; lock.unlock() }
+}
+
+/// A thread-safe counter for the writer callbacks.
+final class AsyncCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func add(_ amount: Int) { lock.lock(); count += amount; lock.unlock() }
 }
 
 /// Runs an export and records every progress value it reports.
