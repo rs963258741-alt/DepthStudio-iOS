@@ -52,6 +52,40 @@ final class Version17Tests: XCTestCase {
         XCTAssertTrue(DiveSessionSplitter.title(of: dives[1]).hasPrefix("第 2 潛・最大 24.5 m・01:1"))
     }
 
+    /// The user's Garmin Descent G1 apnea session (anonymised: depth, temperature and the
+    /// dive summaries only; no GPS, no serial number, date moved to 2026-01-01): 85 minutes,
+    /// 1 s samples, 10 dives. 1.6 drew it as one irregular curve with 「MAX 11.7 M」 (the
+    /// first dive's summary).
+    func testRealGarminApneaSessionIsSplitIntoItsTenDives() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/garmin-apnea-session.fit")
+        let record = try GarminFITParser().parse(fileURL: url)
+        XCTAssertEqual(record.samples.count, 5139)
+        XCTAssertEqual(record.durationSeconds ?? 0, 5138, accuracy: 0.5)
+        XCTAssertEqual(record.maximumDepthMeters ?? 0, 35.956, accuracy: 0.01, "the deepest summary, not the first (11.7 m)")
+        XCTAssertNotNil(record.samples.first?.temperatureCelsius)
+
+        let dives = DiveSessionSplitter.dives(in: record)
+        // Garmin's own dive summaries (one per dive): maximum depth and dive time.
+        let garminMaxima = [11.718, 3.419, 6.521, 23.469, 5.64, 35.814, 8.076, 7.26, 9.186, 35.956]
+        let garminTimes = [62.9, 11.0, 16.0, 77.0, 13.0, 90.0, 22.0, 18.0, 29.0, 82.0]
+        XCTAssertEqual(dives.count, 10)
+        for (index, dive) in dives.enumerated() where index < garminMaxima.count {
+            print("[export-test] garmin dive \(dive.number): \(DiveSessionSplitter.title(of: dive))")
+            XCTAssertEqual(dive.maximumDepth, garminMaxima[index], accuracy: 0.1, "dive \(dive.number) maximum")
+            XCTAssertEqual(dive.duration, garminTimes[index], accuracy: 5, "dive \(dive.number) time")
+            let samples = dive.record.samples
+            XCTAssertLessThan(samples.last!.depthMeters, DiveSessionSplitter.surfaceDepth, "dive \(dive.number) ends at the surface")
+            XCTAssertNotNil(DiveLogLandmarks(samples: samples), "dive \(dive.number) can be synced")
+            if index > 0 {
+                XCTAssertLessThan(samples.first!.depthMeters, DiveSessionSplitter.surfaceDepth, "dive \(dive.number) starts at the surface")
+            }
+        }
+        XCTAssertEqual(dives[DiveSessionSplitter.defaultIndex(of: dives)].number, 10, "the deepest dive is shown first")
+        // The watch started recording during the first descent (2.3 m): that dive has no surface start.
+        XCTAssertEqual(dives.first?.record.samples.first?.depthMeters ?? 0, 2.337, accuracy: 0.001)
+    }
+
     func testSingleDivesAndSurfaceNoiseAreNotSplit() {
         XCTAssertTrue(DiveSessionSplitter.dives(in: session([(12, 40)])).isEmpty, "one dive stays as it is")
         // Surface noise up to 1 m and a 1.5 m duck dive are not dives.
