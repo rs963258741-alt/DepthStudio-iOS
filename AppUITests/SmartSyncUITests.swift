@@ -106,6 +106,10 @@ final class SmartSyncUITests: XCTestCase {
     func testSyncSectionSitsUnderThePreviewAndShowsOneModeAtATime() {
         let app = launch()
         enter("深度潛水", in: app)
+        // The mode descriptions below are help texts (1.6): shown with the 「?」 button.
+        XCTAssertFalse(app.staticTexts["sync.audience"].exists, "help hidden by default")
+        app.buttons["help.toggle"].tap()
+        XCTAssertTrue(app.staticTexts["sync.audience"].waitForExistence(timeout: 5), "help shown")
         let syncHeader = app.staticTexts["02 / 潛水紀錄摘要與時間同步"]
         XCTAssertTrue(syncHeader.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["05 / 潛水紀錄摘要與時間同步"].exists, "moved from 05")
@@ -327,6 +331,9 @@ final class SmartSyncUITests: XCTestCase {
         let button = app.buttons["export.start"]
         bringIntoView(button, in: app, top: 470)
         XCTAssertTrue(button.label.contains("輸出影片（另存新檔）"), button.label)
+        // A help text since 1.6: hidden until the 「?」 button is on.
+        XCTAssertFalse(app.staticTexts["export.keepsOriginal"].exists)
+        showHelp(in: app)
         XCTAssertEqual(app.staticTexts["export.keepsOriginal"].label, "輸出影片不會覆蓋原始影片。")
 
         app.terminate()
@@ -335,6 +342,16 @@ final class SmartSyncUITests: XCTestCase {
         let poolButton = pool.buttons["export.start"]
         bringIntoView(poolButton, in: pool)
         XCTAssertTrue(poolButton.label.contains("輸出影片（另存新檔）"), poolButton.label)
+        XCTAssertFalse(pool.staticTexts["export.keepsOriginal"].exists)
+        showHelp(in: pool)
         XCTAssertEqual(pool.staticTexts["export.keepsOriginal"].label, "輸出影片不會覆蓋原始影片。")
+    }
+
+    /// Turns the help texts on with the 「?」 in the header (scrolls back to the top first).
+    private func showHelp(in app: XCUIApplication) {
+        let toggle = app.buttons["help.toggle"]
+        bringIntoView(toggle, in: app, top: 40)
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "1")
     }
 }

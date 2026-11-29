@@ -58,7 +58,7 @@ struct PoolModeView: View {
     @State private var exportProgress = 0.0
     @State private var exportedVideoURL: URL?
     @State private var exportClock = ExportProgressClock()
-    @State private var exportInfo = "依來源影片畫質輸出 MP4（4K 來源輸出 4K、1080P 來源輸出 1080P）；完成後另存為新的照片項目，原始影片不變。"
+    @State private var exportInfo = ExportHelp.defaultInfo
     @State private var statusMessage = "已載入示範數據（50 m 泳池、150 m）。匯入平潛影片後，依序標記出發、轉身與出水時間。"
     @State private var errorMessage: String?
 
@@ -219,13 +219,17 @@ struct PoolModeView: View {
                 Text("DEPTH STUDIO")
                     .font(.system(size: 25, weight: .black, design: .rounded))
                     .tracking(1.2).foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Text("POOL · DYNAMIC APNEA")
                     .font(.system(size: 9, weight: .bold, design: .rounded))
                     .tracking(2.2).foregroundStyle(DepthStudioColors.cyan)
             }
             Spacer()
             if onSwitchMode != nil {
-                ModeSwitchButton(title: "泳池平潛") { confirmingModeSwitch = true }
+                HStack(spacing: 6) {
+                    ModeSwitchButton(title: "泳池平潛") { confirmingModeSwitch = true }
+                    HelpToggleButton()
+                }
             }
             Image("JiaoliuLogo")
                 .resizable().scaledToFit()
@@ -245,6 +249,7 @@ struct PoolModeView: View {
                         Text("從照片匯入影片").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                         Text(isImportingVideo ? "正在載入影片…" : (videoOriginalName ?? videoURL?.lastPathComponent ?? "直接選擇 iPhone 相簿影片"))
                             .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                            .helpText(!isImportingVideo && videoOriginalName == nil && videoURL == nil)
                     }
                     Spacer(minLength: 0)
                     if isImportingVideo { ProgressView().tint(DepthStudioColors.cyan) }
@@ -313,6 +318,7 @@ struct PoolModeView: View {
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                             Text("HUD 位置可先在畫面上調整")
                                 .font(.caption).foregroundStyle(DepthStudioColors.muted)
+                                .helpText()
                         }
                     }
                     .overlay {
@@ -376,6 +382,7 @@ struct PoolModeView: View {
             }
             Text("最後一趟不一定游完整個泳池（例如 137.5 m），轉身節點會依泳池長度自動產生。")
                 .font(.caption2).foregroundStyle(.secondary)
+                .helpText()
 
             Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
 
@@ -524,6 +531,7 @@ struct PoolModeView: View {
                 .accessibilityIdentifier("layout.freeToggle")
                 Text("與預覽區的「排版」按鈕同步；開啟後所有 HUD 欄位都可以直接拖曳。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
 
                 Picker("目前編輯項目", selection: $selectedHUDItem) {
                     ForEach(PoolHUDItemDefinition.all) { item in Text(item.title).tag(item.id) }
@@ -550,6 +558,7 @@ struct PoolModeView: View {
                 HUDStyleEditor(itemTitle: PoolHUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "",
                                style: selectedStyleBinding,
                                originalColor: PoolHUDSettings.originalColor(for: selectedHUDItem),
+                               supportsTextEffects: !["identityGroup", "profileBlock", "depthGauge"].contains(selectedHUDItem),
                                onApplyToAll: applySelectedStyleToAll)
 
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
@@ -584,6 +593,7 @@ struct PoolModeView: View {
                 }
                 Text("排版模式開啟時，直接拖曳預覽中的任一 HUD 欄位；位置依畫面比例儲存，項目中心會吸附到畫面正中央（依目前版型）及其他可見欄位。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
             }
             .padding(.top, 10)
         } label: {
@@ -636,6 +646,7 @@ struct PoolModeView: View {
                 sliderRow("姓名、國旗與項目共同大小", value: $hudSettings.identityScale, range: 0.6...1.8, suffix: "%", multiplier: 100)
                 Text("國旗、姓名及項目（DYN／DYNB／DNF）會作為同一組一起移動、縮放與旋轉。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
             }
             .padding(.top, 10)
         } label: {
@@ -670,11 +681,13 @@ struct PoolModeView: View {
             Label("輸出影片不會覆蓋原始影片。", systemImage: "checkmark.shield")
                 .font(.caption2.weight(.semibold)).foregroundStyle(DepthStudioColors.muted)
                 .accessibilityIdentifier("export.keepsOriginal")
+                .helpText()
 
             if isExporting { ProgressView(value: exportProgress).tint(DepthStudioColors.cyan) }
             Text(isExporting ? exportClock.label(progress: exportProgress) : exportInfo)
                 .font(.caption2).foregroundStyle(.secondary)
                 .accessibilityIdentifier("export.progressText")
+                .helpText(!isExporting && exportInfo == ExportHelp.defaultInfo)
             if let exportedVideoURL {
                 ShareLink(item: exportedVideoURL) {
                     Label("分享／另存輸出影片", systemImage: "square.and.arrow.up")
@@ -725,6 +738,7 @@ struct PoolModeView: View {
             Text(analysisMessage ?? "標記出發與出水後，AI 會分析影片中選手與泳池背景的相對移動，估算每一刻的速率變化；各段總距離仍以你標記的節點為準。無法辨識時，速率會在平均值上下約 0.01～0.3 m/s 自然浮動。\n提醒：\(Self.aiReminder)")
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .helpText(analysisMessage == nil)
         }
         .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -847,13 +861,14 @@ struct PoolModeView: View {
     private func applySelectedStyleToAll() {
         let style = hudSettings.style(for: selectedHUDItem)
         for item in PoolHUDItemDefinition.all { hudSettings.setStyle(style, for: item.id) }
-        statusMessage = "已將「\(PoolHUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "")」的字體顏色、陰影與對比套用到所有欄位。"
+        statusMessage = "已將「\(PoolHUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "")」的字體設定（顏色、陰影效果、對比）套用到所有欄位。"
     }
 
     private func sectionTitle(_ title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.headline.weight(.bold)).foregroundStyle(Color(red: 0.67, green: 0.91, blue: 0.98))
             Text(subtitle).font(.caption2).foregroundStyle(DepthStudioColors.muted)
+                .helpText()
         }
     }
 

@@ -13,6 +13,7 @@ struct DiveSyncPanel: View {
     /// Not observed here: only the small views that show the playback time read it.
     let playback: PlaybackController
     let videoURL: URL?
+    @Environment(\.helpText) private var help
 
     private enum Entry: Identifiable, Equatable {
         case video(SyncPoint)
@@ -75,6 +76,7 @@ struct DiveSyncPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("sync.audience")
             }
+            .helpText()
             Button(role: .destructive) {
                 state.reset()
                 delayText = ""
@@ -159,6 +161,7 @@ struct DiveSyncPanel: View {
             if state.videoMaximum == nil, landmarks != nil {
                 Text("播放到抵達最大深度的畫面，按「擷取時間」或輸入時間，即可自動計算偏移。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
             }
         }
         .disabled(landmarks == nil)
@@ -213,6 +216,7 @@ struct DiveSyncPanel: View {
             Text("誤差判定（0–1 秒良好、1–3 秒建議微調、3 秒以上建議重新確認）為初步建議，會受手錶取樣頻率、開始記錄的深度與數據品質影響。開始下潛／回到水面只在手錶確實記錄到水面時才能驗證。")
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .helpText()
         }
         .padding(10)
         .background(DepthStudioColors.background, in: RoundedRectangle(cornerRadius: 12))
@@ -261,6 +265,7 @@ struct DiveSyncPanel: View {
             } else {
                 Text("匯入影片與潛水紀錄後，這裡會顯示影片時間軸與手錶深度曲線。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
             }
             offsetControls
             arbitraryPoint
@@ -320,8 +325,10 @@ struct DiveSyncPanel: View {
                 Text("數據顯示太慢：將數據提前（−）。")
             }
             .font(.caption2).foregroundStyle(DepthStudioColors.muted)
+            .helpText()
             Text("滑桿範圍 −120 至 +120 秒，可直接輸入超出範圍的秒數；精度 0.1 秒。")
                 .font(.caption2).foregroundStyle(.secondary)
+                .helpText()
         }
         .padding(10)
         .background(DepthStudioColors.background, in: RoundedRectangle(cornerRadius: 12))
@@ -333,6 +340,7 @@ struct DiveSyncPanel: View {
             Text("影片沒有拍到最大深度時：選擇影片中的一個時間點，再在手錶深度曲線上選擇代表同一事件的時間點，系統依兩點計算偏移，之後可再微調。請自行確認兩點確實是同一事件，這不代表精確同步。")
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .helpText()
             anchorRow(.point, title: "影片時間點", required: false)
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -475,7 +483,8 @@ struct DiveSyncPanel: View {
     private var videoPositionControls: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("影片位置微調（只移動影片，不改變數據偏移）").font(.caption2).foregroundStyle(.secondary)
+                Text(help.isShown ? "影片位置微調（只移動影片，不改變數據偏移）" : "影片位置微調")
+                    .font(.caption2).foregroundStyle(.secondary)
                 Spacer(minLength: 4)
                 PlaybackTimeReadout(playback: playback)
             }
@@ -682,6 +691,7 @@ struct DiveSyncTimelineView: View {
             statusLine
             Text(pickingWatchPoint ? "點選手錶曲線上的時間點。" : "左右拖曳手錶曲線可調整偏移。")
                 .font(.caption2).foregroundStyle(pickingWatchPoint ? .green : .secondary)
+                .helpText(!pickingWatchPoint)
         }
         .padding(10)
         .background(DepthStudioColors.background, in: RoundedRectangle(cornerRadius: 12))

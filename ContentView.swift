@@ -82,7 +82,7 @@ struct ContentView: View {
     @State private var exportProgress = 0.0
     @State private var exportedVideoURL: URL?
     @State private var exportClock = ExportProgressClock()
-    @State private var exportInfo = "依來源影片畫質輸出 MP4（4K 來源輸出 4K、1080P 來源輸出 1080P）；完成後另存為新的照片項目，原始影片不變。"
+    @State private var exportInfo = ExportHelp.defaultInfo
 
     private var diveLogContentTypes: [UTType] {
         var types: [UTType] = [.data, .xml]
@@ -242,13 +242,17 @@ struct ContentView: View {
                 Text("DEPTH STUDIO")
                     .font(.system(size: 25, weight: .black, design: .rounded))
                     .tracking(1.2).foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Text("DIVE DATA · VIDEO STUDIO")
                     .font(.system(size: 9, weight: .bold, design: .rounded))
                     .tracking(2.2).foregroundStyle(DepthStudioColors.cyan)
             }
             Spacer()
             if onSwitchMode != nil {
-                ModeSwitchButton(title: "深度潛水") { confirmingModeSwitch = true }
+                HStack(spacing: 6) {
+                    ModeSwitchButton(title: "深度潛水") { confirmingModeSwitch = true }
+                    HelpToggleButton()
+                }
             }
             Image("JiaoliuLogo")
                 .resizable().scaledToFit()
@@ -264,17 +268,20 @@ struct ContentView: View {
             HStack(alignment: .top, spacing: 10) {
                 importCard(title: "匯入潛水紀錄",
                            subtitle: isImportingDiveLog ? "正在解析數據…" : (diveLogFileName ?? "Garmin FIT / ATMOS UDDF"),
+                           subtitleIsHelp: !isImportingDiveLog && diveLogFileName == nil,
                            icon: "waveform.path", loading: isImportingDiveLog) {
                     beginFileImport(.diveLog)
                 }
                 PhotosPicker(selection: $selectedPhotoVideo, matching: .videos, photoLibrary: .shared()) {
                     importCardLabel(title: "從照片匯入影片",
                                     subtitle: isImportingVideo ? "正在載入影片…" : (videoOriginalName ?? videoURL?.lastPathComponent ?? "直接選擇 iPhone 相簿影片"),
+                                    subtitleIsHelp: !isImportingVideo && videoOriginalName == nil && videoURL == nil,
                                     icon: "photo.on.rectangle", loading: isImportingVideo)
                 }
                 .buttonStyle(.plain)
                 .disabled(isImportingVideo)
             }
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button { beginFileImport(.video) } label: {
                     Label("或從檔案 App 選取影片", systemImage: "folder")
@@ -333,6 +340,7 @@ struct ContentView: View {
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                             Text("HUD 位置可先在畫面上調整")
                                 .font(.caption).foregroundStyle(DepthStudioColors.muted)
+                                .helpText()
                         }
                     }
                     .overlay {
@@ -394,6 +402,7 @@ struct ContentView: View {
                 .accessibilityIdentifier("layout.freeToggle")
                 Text("與預覽區的「排版」按鈕同步；開啟後所有 HUD 欄位都可以直接拖曳。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
 
                 Picker("目前編輯項目", selection: $selectedHUDItem) {
                     ForEach(HUDItemDefinition.all) { item in Text(item.title).tag(item.id) }
@@ -423,6 +432,7 @@ struct ContentView: View {
                 HUDStyleEditor(itemTitle: HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "",
                                style: selectedStyleBinding,
                                originalColor: HUDSettings.originalColor(for: selectedHUDItem),
+                               supportsTextEffects: !["identityGroup", "profileBlock", "depthGauge"].contains(selectedHUDItem),
                                onApplyToAll: applySelectedStyleToAll)
 
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
@@ -457,6 +467,7 @@ struct ContentView: View {
                 }
                 Text("排版模式開啟時，直接拖曳預覽中的任一 HUD 欄位；位置會依畫面比例儲存，項目中心會吸附到畫面正中央（依目前版型）及其他可見欄位。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
             }
             .padding(.top, 10)
         } label: {
@@ -515,6 +526,7 @@ struct ContentView: View {
                 sliderRow("姓名、國旗與潛水種類共同大小", value: $hudSettings.identityScale, range: 0.6...1.8, suffix: "%", multiplier: 100)
                 Text("國旗、姓名及潛水種類會作為同一組一起移動、縮放與旋轉。")
                     .font(.caption2).foregroundStyle(.secondary)
+                    .helpText()
             }
             .padding(.top, 10)
         } label: {
@@ -580,11 +592,13 @@ struct ContentView: View {
             Label("輸出影片不會覆蓋原始影片。", systemImage: "checkmark.shield")
                 .font(.caption2.weight(.semibold)).foregroundStyle(DepthStudioColors.muted)
                 .accessibilityIdentifier("export.keepsOriginal")
+                .helpText()
 
             if isExporting { ProgressView(value: exportProgress).tint(DepthStudioColors.cyan) }
             Text(isExporting ? exportClock.label(progress: exportProgress) : exportInfo)
                 .font(.caption2).foregroundStyle(.secondary)
                 .accessibilityIdentifier("export.progressText")
+                .helpText(!isExporting && exportInfo == ExportHelp.defaultInfo)
             if let exportedVideoURL {
                 ShareLink(item: exportedVideoURL) {
                     Label("分享／另存輸出影片", systemImage: "square.and.arrow.up")
@@ -624,7 +638,7 @@ struct ContentView: View {
     private func applySelectedStyleToAll() {
         let style = hudSettings.style(for: selectedHUDItem)
         for item in HUDItemDefinition.all { hudSettings.setStyle(style, for: item.id) }
-        statusMessage = "已將「\(HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "")」的字體顏色、陰影與對比套用到所有欄位。"
+        statusMessage = "已將「\(HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "")」的字體設定（顏色、陰影效果、對比）套用到所有欄位。"
     }
 
     private var currentRotation: Double { hudSettings.transforms[selectedHUDItem]?.rotation ?? 0 }
@@ -668,19 +682,23 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.headline.weight(.bold)).foregroundStyle(Color(red: 0.67, green: 0.91, blue: 0.98))
             Text(subtitle).font(.caption2).foregroundStyle(DepthStudioColors.muted)
+                .helpText()
         }
     }
 
-    private func importCard(title: String, subtitle: String, icon: String, loading: Bool = false,
-                            action: @escaping () -> Void) -> some View {
+    private func importCard(title: String, subtitle: String, subtitleIsHelp: Bool = false, icon: String,
+                            loading: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            importCardLabel(title: title, subtitle: subtitle, icon: icon, loading: loading)
+            importCardLabel(title: title, subtitle: subtitle, subtitleIsHelp: subtitleIsHelp, icon: icon, loading: loading)
         }
         .buttonStyle(.plain)
         .disabled(loading)
     }
 
-    private func importCardLabel(title: String, subtitle: String, icon: String, loading: Bool = false) -> some View {
+    /// `subtitleIsHelp`: the subtitle is the default description (hidden unless 「?」 is on),
+    /// not a file name or loading state.
+    private func importCardLabel(title: String, subtitle: String, subtitleIsHelp: Bool = false, icon: String,
+                                 loading: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: icon).font(.title2).foregroundStyle(DepthStudioColors.cyan)
@@ -689,8 +707,10 @@ struct ContentView: View {
             }
             Text(title).font(.subheadline.weight(.bold)).foregroundStyle(.white)
             Text(subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(3)
+                .helpText(subtitleIsHelp)
         }
-        .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)
+        // Both cards take the height of the taller one (the row is fixed to its ideal height).
+        .frame(maxWidth: .infinity, minHeight: 82, maxHeight: .infinity, alignment: .topLeading)
         .padding(12)
         .background(DepthStudioColors.background, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(DepthStudioColors.cyan.opacity(0.22), lineWidth: 1))
@@ -956,6 +976,8 @@ private enum VideoImportError: LocalizedError {
 struct DepthStudioRootView: View {
     @State private var showingLaunchAnimation = true
     @State private var mode: DiveMode?
+    /// Helper texts: hidden at every launch (not saved), shown with the 「?」 button.
+    @State private var help = HelpTextState()
 
     var body: some View {
         ZStack {
@@ -981,6 +1003,7 @@ struct DepthStudioRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DepthStudioColors.background.ignoresSafeArea())
+        .environment(\.helpText, help)
         .preferredColorScheme(.dark)
         .statusBarHidden(showingLaunchAnimation)
         .task {

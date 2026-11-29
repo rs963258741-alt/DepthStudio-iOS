@@ -1,4 +1,5 @@
 import SwiftUI
+import Observation
 
 /// The two kinds of footage the app works with. Chosen at launch; each has its own screen.
 enum DiveMode: String, CaseIterable, Identifiable {
@@ -171,5 +172,66 @@ struct ModeSwitchButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("目前為\(title)模式，點一下切換模式")
+    }
+}
+
+// MARK: - Help texts (說明文字，預設隱藏)
+
+/// Whether the helper texts (descriptions under section titles and fields) are shown.
+/// Hidden at every launch; the 「?」 button next to the mode switch shows and hides them.
+/// Only the root view owns it, so it is never saved.
+@Observable
+final class HelpTextState {
+    var isShown = false
+}
+
+private struct HelpTextStateKey: EnvironmentKey {
+    static let defaultValue = HelpTextState()
+}
+
+extension EnvironmentValues {
+    var helpText: HelpTextState {
+        get { self[HelpTextStateKey.self] }
+        set { self[HelpTextStateKey.self] = newValue }
+    }
+}
+
+/// Shows the content only while help is on (or when `isHelp` is false, e.g. a text that
+/// currently shows feedback instead of its default description). Hidden content is removed,
+/// so it leaves no space.
+private struct HelpOnlyModifier: ViewModifier {
+    @Environment(\.helpText) private var help
+    let isHelp: Bool
+
+    func body(content: Content) -> some View {
+        if !isHelp || help.isShown { content }
+    }
+}
+
+extension View {
+    /// A description that is hidden unless the 「?」 help is on.
+    func helpText(_ isHelp: Bool = true) -> some View { modifier(HelpOnlyModifier(isHelp: isHelp)) }
+}
+
+/// The small 「?」 next to the mode switch: shows / hides the helper texts in place.
+struct HelpToggleButton: View {
+    @Environment(\.helpText) private var help
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { help.isShown.toggle() }
+        } label: {
+            Image(systemName: "questionmark")
+                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .foregroundStyle(help.isShown ? .black : DepthStudioColors.cyan)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(help.isShown ? DepthStudioColors.cyan : DepthStudioColors.cyan.opacity(0.12)))
+                .overlay(Circle().stroke(DepthStudioColors.cyan.opacity(0.35), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("help.toggle")
+        .accessibilityLabel(help.isShown ? "隱藏說明" : "顯示說明")
+        .accessibilityValue(help.isShown ? "1" : "0")
     }
 }

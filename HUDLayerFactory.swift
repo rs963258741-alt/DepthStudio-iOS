@@ -38,14 +38,28 @@ enum HUDLayerFactory {
         ceil((string as NSString).size(withAttributes: [.font: font, .kern: tracking]).width)
     }
 
-    /// A text layer vertically centred on `rect`'s middle, `rect.width` wide.
+    /// A text layer vertically centred on `rect`'s middle, `rect.width` wide. With a 「陰影」
+    /// effect the layer draws the text with HUDTextEffectDrawer (like the preview), centred,
+    /// in a frame enlarged by the effect's padding.
     static func text(_ string: String, in rect: CGRect, font: UIFont, color: UIColor,
                      tracking: CGFloat = 0, alignment: CATextLayerAlignmentMode = .center,
                      glowColor: UIColor = HUDColor.cyan.uiColor,
-                     glowOpacity: Float = 0, glowRadius: CGFloat = 0) -> CATextLayer {
-        let layer = CATextLayer()
+                     glowOpacity: Float = 0, glowRadius: CGFloat = 0,
+                     effect: HUDTextEffect = .none) -> CATextLayer {
+        let layer: CATextLayer
         let height = lineHeight(of: font)
-        layer.frame = CGRect(x: rect.minX, y: rect.midY - height / 2, width: rect.width, height: height)
+        if effect.isActive {
+            let effectLayer = HUDEffectTextLayer()
+            effectLayer.effect = effect
+            effectLayer.effectFontSize = font.pointSize
+            let pad = HUDTextEffectDrawer.padding(effect: effect, fontSize: font.pointSize)
+            effectLayer.frame = CGRect(x: rect.minX, y: rect.midY - height / 2, width: rect.width, height: height)
+                .insetBy(dx: -pad, dy: -pad)
+            layer = effectLayer
+        } else {
+            layer = CATextLayer()
+            layer.frame = CGRect(x: rect.minX, y: rect.midY - height / 2, width: rect.width, height: height)
+        }
         layer.contentsScale = 1
         layer.alignmentMode = alignment
         layer.isWrapped = false
@@ -113,17 +127,20 @@ enum HUDLayerFactory {
             box = CGRect(x: 0, y: 0, width: max(10, boxWidth), height: lineHeight(of: font) * 1.2)
             let valueLayer = formattedText(string, in: box, lineFont: font, format: { line.string($0, part: .value) },
                                            glowColor: style.glow(.cyan).uiColor,
-                                           glowOpacity: Float(style.glowOpacity(look.glow)), glowRadius: look.glowRadius * pt)
+                                           glowOpacity: Float(style.glowOpacity(look.glow)), glowRadius: look.glowRadius * pt,
+                                           effect: style.effect)
             let unitLayer = formattedText(string, in: box, lineFont: font, format: { line.string($0, part: .unit) },
                                           glowColor: style.glow(.cyan).uiColor,
-                                          glowOpacity: Float(style.glowOpacity(unitLook.glow)), glowRadius: unitLook.glowRadius * pt)
+                                          glowOpacity: Float(style.glowOpacity(unitLook.glow)), glowRadius: unitLook.glowRadius * pt,
+                                          effect: style.effect)
             texts = [valueLayer, unitLayer]
         } else {
             let boxWidth = width ?? (textWidth(string, font: font, tracking: tracking) + 12 * pt)
             box = CGRect(x: 0, y: 0, width: max(10, boxWidth), height: lineHeight(of: font) * 1.2)
             texts = [text(string, in: box, font: font, color: style.text(look.color).uiColor,
                           tracking: tracking, glowColor: style.glow(.cyan).uiColor,
-                          glowOpacity: Float(style.glowOpacity(look.glow)), glowRadius: look.glowRadius * pt)]
+                          glowOpacity: Float(style.glowOpacity(look.glow)), glowRadius: look.glowRadius * pt,
+                          effect: style.effect)]
         }
         var content: CALayer
         if texts.count == 1 {
@@ -151,9 +168,10 @@ enum HUDLayerFactory {
     /// value, also when the value changes over the video's time.
     static func formattedText(_ value: String, in rect: CGRect, lineFont: UIFont,
                               format: @escaping (String) -> NSAttributedString,
-                              glowColor: UIColor, glowOpacity: Float, glowRadius: CGFloat) -> CATextLayer {
+                              glowColor: UIColor, glowOpacity: Float, glowRadius: CGFloat,
+                              effect: HUDTextEffect = .none) -> CATextLayer {
         let layer = text("", in: rect, font: lineFont, color: .white, glowColor: glowColor,
-                         glowOpacity: glowOpacity, glowRadius: glowRadius)
+                         glowOpacity: glowOpacity, glowRadius: glowRadius, effect: effect)
         let tracks = HUDLayerTracks.of(layer)
         tracks.format = format
         tracks.show(value, on: layer)

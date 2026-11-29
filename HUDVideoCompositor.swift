@@ -230,6 +230,8 @@ final class HUDOverlayRenderer {
 
     private static func textBounds(of layer: CATextLayer) -> CGRect {
         let bounds = layer.bounds
+        // A text with a 「陰影」 effect is centred in a frame padded for the effect.
+        if let effectLayer = layer as? HUDEffectTextLayer, effectLayer.effect.isActive { return bounds }
         let width: CGFloat
         if let attributed = layer.string as? NSAttributedString {
             width = ceil(attributed.size().width)

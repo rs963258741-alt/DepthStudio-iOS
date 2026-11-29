@@ -38,8 +38,11 @@ class LayoutAndStyleTests(unittest.TestCase):
             self.assertIn('Button("設為預設\\(slot)")', view)
 
     def test_colour_shadow_and_contrast_per_field(self):
-        for marker in ("ColorPicker(", '"字體顏色"', 'styleSlider("陰影"', 'styleSlider("對比"'):
-            self.assertIn(marker, STYLE)
+        # 1.6: the colour row (ColorPicker 「+」) and the 「陰影」 effects are in HUDTextEffect.swift;
+        # the old drop-shadow slider is 「整體陰影」.
+        editor = STYLE + read("HUDTextEffect.swift")
+        for marker in ("ColorPicker(", '"字體顏色"', 'styleSlider("整體陰影"', 'styleSlider("對比"'):
+            self.assertIn(marker, editor)
         for view in (DEPTH_VIEW, POOL_VIEW):
             self.assertIn("HUDStyleEditor(", view)
         for name in ("HUDSettings.swift", "PoolHUDSettings.swift"):

@@ -37,6 +37,7 @@ targets:
       - path: StudioShared.swift
       - path: HUDLayerFactory.swift
       - path: HUDStyle.swift
+      - path: HUDTextEffect.swift
       - path: HUDVideoCompositor.swift
       - path: UITestSupport.swift
       - path: DepthStudioApp.swift

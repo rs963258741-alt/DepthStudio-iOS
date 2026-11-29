@@ -431,6 +431,13 @@ struct FloatingPreviewButton: View {
     }
 }
 
+// MARK: - Export texts
+
+enum ExportHelp {
+    /// The export section's description before an export (a help text, hidden unless 「?」 is on).
+    static let defaultInfo = "依來源影片畫質輸出 MP4（4K 來源輸出 4K、1080P 來源輸出 1080P）；完成後另存為新的照片項目，原始影片不變。"
+}
+
 // MARK: - Formatting
 
 enum StudioFormat {
