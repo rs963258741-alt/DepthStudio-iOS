@@ -116,9 +116,10 @@ final class HUDLayoutUITests: XCTestCase {
                 XCTAssertTrue(item.waitForExistence(timeout: 5), "\(shape) \(id)")
                 bringIntoView(item, in: app)
                 let before = item.frame
-                // Just below the text: inside the field's larger touch area.
+                // The element's frame includes the extra touch margin (about 16 pt around the
+                // text): start 6 pt inside its bottom edge, i.e. about 10 pt below the text.
                 let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
-                    .withOffset(CGVector(dx: 0, dy: 5))
+                    .withOffset(CGVector(dx: 0, dy: -6))
                 start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 30, dy: 20)),
                             withVelocity: .slow, thenHoldForDuration: 0.2)
                 let after = item.frame
