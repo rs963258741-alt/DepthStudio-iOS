@@ -54,10 +54,32 @@ final class ExportSizingTests: XCTestCase {
         XCTAssertEqual(HUDMetrics.point(unit: 360), 1)
     }
 
-    func testFrameRateIsCappedAtSixty() {
-        XCTAssertEqual(DiveVideoExporter.outputFrameDuration(source: CMTime(value: 1, timescale: 240)), CMTime(value: 1, timescale: 60))
-        XCTAssertEqual(DiveVideoExporter.outputFrameDuration(source: CMTime(value: 1, timescale: 30)), CMTime(value: 1, timescale: 30))
-        XCTAssertEqual(DiveVideoExporter.outputFrameDuration(source: .invalid), CMTime(value: 1, timescale: 30))
+    /// 1.6: the source's frame rate is kept (snapped to the standard rates), up to 120 fps
+    /// (60 fps for 4K-class outputs); HEVC where H.264 cannot carry the size at that rate.
+    func testFrameRateAndCodecFollowTheSource() {
+        let hd = CGSize(width: 1080, height: 1920), uhd = CGSize(width: 2160, height: 3840)
+        func format(_ rate: Float, _ size: CGSize, min: CMTime = .invalid) -> ExportFrameRate.Format {
+            ExportFrameRate.format(nominalFrameRate: rate, minFrameDuration: min, renderSize: size)
+        }
+        XCTAssertEqual(format(30, uhd).frameDuration, CMTime(value: 1, timescale: 30))
+        XCTAssertFalse(format(30, uhd).isHEVC, "4K 30 fps stays H.264 (as before)")
+        XCTAssertEqual(format(29.97, hd).frameDuration, CMTime(value: 1001, timescale: 30000))
+        XCTAssertEqual(format(25, hd).frameDuration, CMTime(value: 1, timescale: 25))
+        XCTAssertEqual(format(50, hd).frameDuration, CMTime(value: 1, timescale: 50))
+        XCTAssertEqual(format(59.95, hd).frameDuration, CMTime(value: 1001, timescale: 60000), "59.94 stays 59.94")
+        XCTAssertEqual(format(60, hd).frameDuration, CMTime(value: 1, timescale: 60))
+        XCTAssertFalse(format(60, hd).isHEVC, "1080p60 stays H.264 (as before)")
+        XCTAssertEqual(format(60, uhd).frameDuration, CMTime(value: 1, timescale: 60), "4K60 keeps 60 fps")
+        XCTAssertTrue(format(60, uhd).isHEVC, "4K60 needs HEVC")
+        XCTAssertTrue(format(50, uhd).isHEVC)
+        XCTAssertEqual(format(120, hd).frameDuration, CMTime(value: 1, timescale: 120), "1080p120 keeps 120 fps")
+        XCTAssertTrue(format(120, hd).isHEVC)
+        XCTAssertEqual(format(240, hd).frameDuration, CMTime(value: 1, timescale: 120), "at most 120 fps")
+        XCTAssertEqual(format(120, uhd).frameDuration, CMTime(value: 1, timescale: 60), "4K at most 60 fps")
+        XCTAssertEqual(format(0, hd, min: CMTime(value: 1, timescale: 50)).frameDuration, CMTime(value: 1, timescale: 50))
+        XCTAssertEqual(format(0, hd).frameDuration, CMTime(value: 1, timescale: 30))
+        XCTAssertEqual(ExportFrameRate.label(59.94), "59.94 FPS")
+        XCTAssertEqual(ExportFrameRate.label(60), "60 FPS")
     }
 
     func testSampleTimesHaveNoRoundingDrift() {

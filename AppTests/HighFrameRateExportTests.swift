@@ -3,10 +3,11 @@ import AVFoundation
 import CoreImage
 @testable import DepthStudio
 
-/// Exports with the HUD at 30, 50, 59.94, 60 and 120 fps (H.264, AAC audio a little longer
-/// than the video, as phone recordings often have). Every export must finish, play, keep
-/// the resolution, audio and duration, keep the frame rate (sources above 60 fps are written
-/// at 60 fps, the app's limit) and show the HUD of each frame's time.
+/// Exports with the HUD at 30, 50, 59.94, 60 and 120 fps (AAC audio a little longer than the
+/// video, as phone recordings often have). Every export must finish, play, keep the
+/// resolution, audio and duration, keep the frame rate (1.6: up to 120 fps, 4K-class up to
+/// 60 fps) and show the HUD of each frame's time. Before 1.6 a 4K 60 fps source was written
+/// at 30 fps (H.264 cannot carry 4K above 30 fps); it now uses HEVC.
 ///
 /// The material changes with the test round (environment DS_MATERIAL, set through
 /// TEST_RUNNER_DS_MATERIAL): 1 = 1280×720 landscape, 2 = 720×1280 portrait,
@@ -56,11 +57,13 @@ final class HighFrameRateExportTests: XCTestCase {
     }
 
     private func export(frameDuration: CMTime, label: String, duration: Double = 2.0, size customSize: CGSize? = nil,
+                        videoStart: Double = 0, timescale: CMTimeScale? = nil,
                         file: StaticString = #filePath, line: UInt = #line) async throws -> Result? {
         let size = customSize ?? self.size
         let source = work.appendingPathComponent("source-\(label).mov")
         try await TestVideoFactory.makeMovie(url: source, size: size, duration: duration,
-                                             frameDuration: frameDuration, audioDuration: duration + 0.12)
+                                             frameDuration: frameDuration, audioDuration: duration + 0.12,
+                                             videoStart: videoStart, timescale: timescale)
         let sourceAsset = AVURLAsset(url: source)
         let sourceTracks = try await sourceAsset.loadTracks(withMediaType: .video)
         let sourceTrack = try XCTUnwrap(sourceTracks.first)
@@ -72,11 +75,21 @@ final class HighFrameRateExportTests: XCTestCase {
         let output = work.appendingPathComponent("export-\(label).mp4")
         let started = Date()
         do {
-            let url = try await ExportRecorder().run { progress, completion in
-                DiveVideoExporter().export(videoURL: source, samples: samples(duration: duration), maximumDepth: 10,
+            let samples = samples(duration: duration)
+            let lastProgress = AsyncCounter()
+            let url = try await Self.run(timeout: 240) { completion in
+                DiveVideoExporter().export(videoURL: source, samples: samples, maximumDepth: 10,
                                            sync: try! TimelineSync(offsetSeconds: 0),
                                            settings: DiveExportSettings(hudSettings: HUDSettings(), deviceName: "TEST"),
-                                           aspect: .original, outputURL: output, progress: progress, completion: completion)
+                                           aspect: .original, outputURL: output,
+                                           progress: { value in
+                                               let percent = Int(value * 100)
+                                               if percent >= lastProgress.value + 10 {
+                                                   lastProgress.add(percent - lastProgress.value)
+                                                   print("[fps-test] \(label) progress \(percent)%")
+                                               }
+                                           },
+                                           completion: completion)
             }
             let asset = AVURLAsset(url: url)
             let tracks = try await asset.loadTracks(withMediaType: .video)
@@ -89,12 +102,37 @@ final class HighFrameRateExportTests: XCTestCase {
             let total = try await asset.load(.duration).seconds
             let result = Result(url: url, size: natural, frameRate: Double(rate), duration: total,
                                 videoDuration: range.duration.seconds, frameCount: frames, hasAudio: !audio.isEmpty)
-            print("[fps-test] \(label) export OK in \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(Int(natural.width))×\(Int(natural.height)), \(rate) fps, \(frames) frames, video \(range.duration.seconds) s, audio \(!audio.isEmpty)")
+            let descriptions = try await track.load(.formatDescriptions)
+            let codec = descriptions.first.map { CMFormatDescriptionGetMediaSubType($0) }
+                .map { code in String((0..<4).map { Character(UnicodeScalar(UInt8((code >> (24 - $0 * 8)) & 0xFF))) }) } ?? "?"
+            print("[fps-test] \(label) export OK in \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(Int(natural.width))×\(Int(natural.height)), \(rate) fps, \(codec), \(frames) frames, video \(range.duration.seconds) s, audio \(!audio.isEmpty)")
             return result
         } catch {
             print("[fps-test] \(label) export FAILED after \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(error) — \(error.localizedDescription)")
             XCTFail("\(label): export failed: \(error.localizedDescription)", file: file, line: line)
             return nil
+        }
+    }
+
+    struct ExportTimeout: LocalizedError {
+        let seconds: TimeInterval
+        var errorDescription: String? { "export did not finish within \(Int(seconds)) s (hang)" }
+    }
+
+    /// Runs an export, failing with ExportTimeout instead of waiting forever.
+    private static func run(timeout: TimeInterval,
+                            _ start: (@escaping (Swift.Result<URL, Error>) -> Void) -> Void) async throws -> URL {
+        let finished = AsyncFlag()
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+            let lock = NSLock()
+            func finish(_ result: Swift.Result<URL, Error>) {
+                lock.lock(); defer { lock.unlock() }
+                guard !finished.isSet else { return }
+                finished.set()
+                continuation.resume(with: result)
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish(.failure(ExportTimeout(seconds: timeout))) }
+            start { finish($0) }
         }
     }
 
@@ -132,10 +170,11 @@ final class HighFrameRateExportTests: XCTestCase {
         XCTAssertLessThan(difference, 6, "\(label): frame at \(time) s shows the HUD of that time")
     }
 
-    private func check(_ result: Result?, label: String, expectedRate: Double, duration: Double = 2.0, size customSize: CGSize? = nil) {
+    private func check(_ result: Result?, label: String, expectedRate: Double, duration: Double = 2.0, size customSize: CGSize? = nil,
+                       accuracy: Double = 0.05) {
         guard let result else { return }
         XCTAssertEqual(result.size, customSize ?? size, "\(label): resolution kept")
-        XCTAssertEqual(result.frameRate, expectedRate, accuracy: 0.6, "\(label): frame rate")
+        XCTAssertEqual(result.frameRate, expectedRate, accuracy: accuracy, "\(label): frame rate")
         XCTAssertTrue(result.hasAudio, "\(label): audio kept")
         XCTAssertEqual(result.videoDuration, duration, accuracy: 0.15, "\(label): video length kept")
         XCTAssertGreaterThan(result.frameCount, Int(expectedRate * duration * 0.9), "\(label): frames decodable (\(result.frameCount))")
@@ -155,7 +194,7 @@ final class HighFrameRateExportTests: XCTestCase {
 
     @MainActor func testExport5994fps() async throws {
         let result = try await export(frameDuration: CMTime(value: 1001, timescale: 60000), label: "59.94fps")
-        check(result, label: "59.94fps", expectedRate: 59.94)
+        check(result, label: "59.94fps", expectedRate: 59.94, accuracy: 0.03)
         if let result { try await assertHUDFrame(result, source: "59.94fps", at: 1.0) }
     }
 
@@ -165,10 +204,33 @@ final class HighFrameRateExportTests: XCTestCase {
         if let result { try await assertHUDFrame(result, source: "60fps", at: 1.0) }
     }
 
-    @MainActor func testExport120fpsIsWrittenAt60fps() async throws {
+    @MainActor func testExport120fps() async throws {
         let result = try await export(frameDuration: CMTime(value: 1, timescale: 120), label: "120fps")
-        check(result, label: "120fps", expectedRate: 60)
+        check(result, label: "120fps", expectedRate: 120, accuracy: 0.2)
         if let result { try await assertHUDFrame(result, source: "120fps", at: 1.0) }
+    }
+
+    /// 1080p at 120 fps: above H.264's limit, written with HEVC.
+    @MainActor func testExport1080p120fps() async throws {
+        let full = material == 2 ? CGSize(width: 1080, height: 1920) : CGSize(width: 1920, height: 1080)
+        let result = try await export(frameDuration: CMTime(value: 1, timescale: 120), label: "1080p120fps", duration: 1.5, size: full)
+        check(result, label: "1080p120fps", expectedRate: 120, duration: 1.5, size: full, accuracy: 0.2)
+        if let result { try await assertHUDFrame(result, source: "1080p120fps", at: 0.75, duration: 1.5) }
+    }
+
+    /// 59.94 fps with a 1/60000 s time scale, like an action camera's files.
+    @MainActor func testExport5994fpsActionCameraTimescale() async throws {
+        let result = try await export(frameDuration: CMTime(value: 1001, timescale: 60000), label: "59.94fps-60000",
+                                      timescale: 60000)
+        check(result, label: "59.94fps-60000", expectedRate: 59.94)
+        if let result { try await assertHUDFrame(result, source: "59.94fps-60000", at: 1.0) }
+    }
+
+    /// The video starts 0.1 s after the audio (some cameras): the first frames have no video.
+    @MainActor func testExport60fpsWithLateVideoStart() async throws {
+        let result = try await export(frameDuration: CMTime(value: 1, timescale: 60), label: "60fps-late", videoStart: 0.1)
+        check(result, label: "60fps-late", expectedRate: 60, accuracy: 0.2)
+        if let result { try await assertHUDFrame(result, source: "60fps-late", at: 1.0) }
     }
 
     /// 4K UHD at 60 fps (the largest output the app writes).

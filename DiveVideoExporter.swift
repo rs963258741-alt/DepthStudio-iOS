@@ -26,6 +26,10 @@ enum DiveExportError: LocalizedError {
     case audioTrackMissing
     case videoPacketValidationFailed(String)
     case videoFrameDecodeFailed
+    /// The device cannot encode this size at this frame rate (1.6: no silent 30 fps).
+    case frameRateNotSupported(size: CGSize, framesPerSecond: Double, actual: Double?)
+    /// The source cannot be read or exported on this device (codec, size or a damaged file).
+    case unsupportedSource(String)
 
     var errorDescription: String? {
         switch self {
@@ -40,6 +44,13 @@ enum DiveExportError: LocalizedError {
         case .audioTrackMissing: return "來源影片含有音訊，但輸出影片沒有保留音訊軌。"
         case .videoPacketValidationFailed(let message): return "輸出影片封包驗證失敗：\(message)"
         case .videoFrameDecodeFailed: return "輸出影片無法解碼首個影格。"
+        case let .frameRateNotSupported(size, fps, actual):
+            let target = "\(Int(size.width))×\(Int(size.height))・\(ExportFrameRate.label(fps))"
+            if let actual {
+                return "此裝置的編碼器無法以 \(target) 輸出（實際只寫入 \(ExportFrameRate.label(actual))），為避免畫面掉格已停止輸出。請改用較小的版型或較低影格率的影片。"
+            }
+            return "此裝置的編碼器不支援 \(target) 的影片輸出。請改用較小的版型或較低影格率的影片。"
+        case .unsupportedSource(let message): return "無法輸出這部影片：\(message)"
         }
     }
 }
@@ -109,24 +120,40 @@ final class DiveVideoExporter {
                 let naturalSize = try await sourceVideoTrack.load(.naturalSize)
                 let preferredTransform = try await sourceVideoTrack.load(.preferredTransform)
                 let sourceFrameDuration = try await sourceVideoTrack.load(.minFrameDuration)
+                let nominalFrameRate = try await sourceVideoTrack.load(.nominalFrameRate)
+                let isPlayable = try await sourceVideoTrack.load(.isPlayable)
+                guard isPlayable else {
+                    throw DiveExportError.unsupportedSource("此裝置無法解碼影片的影像格式（例如 ProRes RAW 或超過裝置支援的解析度）。")
+                }
                 let displayRect = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
                 let sourceSize = CGSize(width: abs(displayRect.width), height: abs(displayRect.height))
                 guard sourceSize.width > 0, sourceSize.height > 0 else { throw DiveExportError.invalidDuration }
 
                 let renderSize = ExportSizing.renderSize(aspect: aspect.ratio(source: sourceSize.width / sourceSize.height),
                                                          sourceSize: sourceSize)
+                // Frame rate and codec (1.6): the source's rate, and HEVC where H.264 cannot
+                // carry this size at this rate (4K above 30 fps was written at 30 fps / failed).
+                let format = ExportFrameRate.format(nominalFrameRate: nominalFrameRate, minFrameDuration: sourceFrameDuration,
+                                                    renderSize: renderSize)
+                if format.preset != AVAssetExportPresetHighestQuality {
+                    let compatible = await AVAssetExportSession.compatibility(ofExportPreset: format.preset, with: asset,
+                                                                              outputFileType: outputFileType)
+                    guard compatible else {
+                        throw DiveExportError.frameRateNotSupported(size: renderSize, framesPerSecond: format.framesPerSecond, actual: nil)
+                    }
+                }
                 let composition = makeVideoComposition(
                     sourceVideoTrack: sourceVideoTrack,
                     duration: duration,
                     naturalSize: naturalSize,
                     preferredTransform: preferredTransform,
-                    sourceFrameDuration: sourceFrameDuration,
+                    frameDuration: format.frameDuration,
                     renderSize: renderSize,
                     hud: Self.committedHUD { makeHUD(renderSize, duration.seconds) }
                 )
 
                 try? FileManager.default.removeItem(at: outputURL)
-                guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
+                guard let session = AVAssetExportSession(asset: asset, presetName: format.preset) else {
                     throw DiveExportError.cannotCreateExportSession
                 }
                 guard session.supportedFileTypes.contains(outputFileType) else { throw DiveExportError.unsupportedOutputType }
@@ -153,7 +180,7 @@ final class DiveVideoExporter {
                         session.exportAsynchronously {
                             switch session.status {
                             case .completed: continuation.resume()
-                            case .failed: continuation.resume(throwing: session.error ?? DiveExportError.exportFailed("未知錯誤"))
+                            case .failed: continuation.resume(throwing: Self.describe(session.error))
                             case .cancelled: continuation.resume(throwing: CancellationError())
                             default: continuation.resume(throwing: DiveExportError.exportFailed("輸出工作未正常完成（\(session.status.rawValue)）"))
                             }
@@ -166,7 +193,8 @@ final class DiveVideoExporter {
                 progressTask.cancel()
 
                 await MainActor.run { progress?(1) }
-                try await validateOutput(url: outputURL, expectedSize: renderSize, sourceHadAudio: !audioTracks.isEmpty)
+                try await validateOutput(url: outputURL, expectedSize: renderSize, sourceHadAudio: !audioTracks.isEmpty,
+                                         expectedFrameRate: format.framesPerSecond)
                 completion(.success(outputURL))
             } catch {
                 try? FileManager.default.removeItem(at: outputURL)
@@ -186,12 +214,24 @@ final class DiveVideoExporter {
         return hud
     }
 
-    /// Output frame rate: the source's, capped at 60 fps (120/240 fps clips would multiply
-    /// the 4K encoding work without visible benefit).
-    static func outputFrameDuration(source: CMTime) -> CMTime {
-        let fastest = CMTime(value: 1, timescale: 60)
-        guard source.isValid, source.seconds.isFinite, source.seconds > 0 else { return CMTime(value: 1, timescale: 30) }
-        return source.seconds < fastest.seconds ? fastest : source
+    /// Clear messages for the export session's errors (the raw ones are often just
+    /// 「無法完成操作」).
+    static func describe(_ error: Error?) -> Error {
+        guard let error else { return DiveExportError.exportFailed("未知錯誤") }
+        let nsError = error as NSError
+        guard nsError.domain == AVFoundationErrorDomain, let code = AVError.Code(rawValue: nsError.code) else { return error }
+        switch code {
+        case .decoderNotFound, .decoderTemporarilyUnavailable, .decodeFailed, .failedToLoadMediaData:
+            return DiveExportError.unsupportedSource("此裝置無法解碼這部影片的影像（\(nsError.localizedDescription)）。")
+        case .encoderNotFound, .encoderTemporarilyUnavailable:
+            return DiveExportError.exportFailed("此裝置目前無法使用影片編碼器（\(nsError.localizedDescription)）。請關閉其他使用相機或影片的 App 後再試。")
+        case .fileFormatNotRecognized, .operationNotSupportedForAsset, .contentIsNotAuthorized, .noLongerPlayable:
+            return DiveExportError.unsupportedSource("影片格式不支援或檔案受保護（\(nsError.localizedDescription)）。")
+        case .diskFull, .outOfMemory:
+            return DiveExportError.exportFailed("裝置儲存空間或記憶體不足（\(nsError.localizedDescription)）。")
+        default:
+            return DiveExportError.exportFailed(nsError.localizedDescription)
+        }
     }
 
     private func makeVideoComposition(
@@ -199,7 +239,7 @@ final class DiveVideoExporter {
         duration: CMTime,
         naturalSize: CGSize,
         preferredTransform: CGAffineTransform,
-        sourceFrameDuration: CMTime,
+        frameDuration: CMTime,
         renderSize: CGSize,
         hud: CALayer
     ) -> AVMutableVideoComposition {
@@ -220,7 +260,7 @@ final class DiveVideoExporter {
         let composition = AVMutableVideoComposition()
         composition.customVideoCompositorClass = HUDVideoCompositor.self
         composition.renderSize = renderSize
-        composition.frameDuration = Self.outputFrameDuration(source: sourceFrameDuration)
+        composition.frameDuration = frameDuration
         // Frames reach the compositor as standard-range Rec. 709 (HDR sources are converted).
         composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
         composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
@@ -449,7 +489,8 @@ final class DiveVideoExporter {
         return String(format: "%02d:%02d", value / 60, value % 60)
     }
 
-    private func validateOutput(url: URL, expectedSize: CGSize, sourceHadAudio: Bool) async throws {
+    private func validateOutput(url: URL, expectedSize: CGSize, sourceHadAudio: Bool,
+                                expectedFrameRate: Double? = nil) async throws {
         let values = try url.resourceValues(forKeys: [.fileSizeKey])
         guard (values.fileSize ?? 0) > 1024 else { throw DiveExportError.invalidMP4("輸出檔案太小或為空。") }
         try validateMP4Container(url)
@@ -462,6 +503,14 @@ final class DiveVideoExporter {
         let width = abs(rect.width), height = abs(rect.height)
         guard abs(width - expectedSize.width) < 4 && abs(height - expectedSize.height) < 4 else {
             throw DiveExportError.invalidMP4("預期 \(Int(expectedSize.width))×\(Int(expectedSize.height))，實際 \(Int(width))×\(Int(height))。")
+        }
+        // The frame rate must be what was asked for: an encoder that cannot keep up may
+        // silently drop to 30 fps (4K H.264 did); that is an error, not a result.
+        if let expectedFrameRate {
+            let actual = Double(try await track.load(.nominalFrameRate))
+            if actual > 0, actual < expectedFrameRate * 0.85 {
+                throw DiveExportError.frameRateNotSupported(size: expectedSize, framesPerSecond: expectedFrameRate, actual: actual)
+            }
         }
         let packetCount = try countCompressedVideoSamples(asset: asset, track: track)
         guard packetCount >= 2 else {
@@ -568,5 +617,75 @@ final class DiveVideoExporter {
         guard offset == UInt64(fileSize), hasFtyp, hasMoov, hasMdat else {
             throw DiveExportError.invalidMP4("缺少 ftyp、moov 或有效 mdat 區塊。")
         }
+    }
+}
+
+// MARK: - Frame rate and codec (1.6)
+
+/// Output frame rate and export preset for a source.
+///
+/// - The frame rate is the source's nominal rate snapped to the standard rates (23.976 …
+///   59.94, 60, 119.88, 120), so 59.94 stays 59.94 (the shortest frame gap, used before 1.6,
+///   is rounded in files with a 1/600 s timescale and turned 59.94 into 60).
+/// - Up to 120 fps is kept; 4K-class outputs (more than 2.5 MP) are written at most at
+///   60 fps (encoding 4K at 120 fps is beyond most devices).
+/// - H.264 (the 「最高畫質」 preset used since 1.0) stays for what it can carry; above its
+///   1080p60-class limit (4K or 2.7K above 30 fps, 1080p above 60 fps) the HEVC preset is
+///   used. With H.264 a 4K 60 fps export was written at 30 fps (simulator) or failed.
+enum ExportFrameRate {
+    struct Format: Equatable {
+        let frameDuration: CMTime
+        let preset: String
+        var framesPerSecond: Double { 1 / frameDuration.seconds }
+        var isHEVC: Bool { preset == AVAssetExportPresetHEVCHighestQuality }
+    }
+
+    static let standardDurations: [CMTime] = [
+        CMTime(value: 1001, timescale: 24000), CMTime(value: 1, timescale: 24), CMTime(value: 1, timescale: 25),
+        CMTime(value: 1001, timescale: 30000), CMTime(value: 1, timescale: 30), CMTime(value: 1001, timescale: 48000),
+        CMTime(value: 1, timescale: 48), CMTime(value: 1, timescale: 50), CMTime(value: 1001, timescale: 60000),
+        CMTime(value: 1, timescale: 60), CMTime(value: 1, timescale: 100), CMTime(value: 1001, timescale: 120000),
+        CMTime(value: 1, timescale: 120)
+    ]
+
+    /// 4K-class outputs (above this many pixels) are limited to 60 fps.
+    static let largeOutputPixels: CGFloat = 2_500_000
+    /// H.264 level 4.2 macroblock rate (1080p at 60 fps): above it and above 30 fps, HEVC.
+    static let h264MacroblocksPerSecond: Double = 522_240
+
+    /// The source's frame duration: its nominal rate snapped to a standard rate, else the
+    /// nominal rate itself, else the shortest frame gap, else 30 fps.
+    static func sourceFrameDuration(nominalFrameRate: Float, minFrameDuration: CMTime) -> CMTime {
+        let rate = Double(nominalFrameRate)
+        if rate.isFinite, rate >= 1 {
+            let nearest = standardDurations.min { abs(1 / $0.seconds - rate) < abs(1 / $1.seconds - rate) }!
+            if abs(1 / nearest.seconds - rate) / rate < 0.004 { return nearest }
+            return CMTime(value: 1000, timescale: CMTimeScale((rate * 1000).rounded()))
+        }
+        if minFrameDuration.isValid, minFrameDuration.seconds.isFinite, minFrameDuration.seconds > 0 {
+            return minFrameDuration
+        }
+        return CMTime(value: 1, timescale: 30)
+    }
+
+    static func maximumFrameRate(renderSize: CGSize) -> Double {
+        renderSize.width * renderSize.height > largeOutputPixels ? 60 : 120
+    }
+
+    static func format(nominalFrameRate: Float, minFrameDuration: CMTime, renderSize: CGSize) -> Format {
+        var duration = sourceFrameDuration(nominalFrameRate: nominalFrameRate, minFrameDuration: minFrameDuration)
+        let maximum = maximumFrameRate(renderSize: renderSize)
+        if 1 / duration.seconds > maximum + 0.5 { duration = CMTime(value: 1, timescale: CMTimeScale(maximum)) }
+        let rate = 1 / duration.seconds
+        let macroblocks = ceil(renderSize.width / 16) * ceil(renderSize.height / 16)
+        let needsHEVC = rate > 30.5 && Double(macroblocks) * rate > h264MacroblocksPerSecond
+        return Format(frameDuration: duration,
+                      preset: needsHEVC ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality)
+    }
+
+    /// 「59.94 FPS」, 「60 FPS」.
+    static func label(_ framesPerSecond: Double) -> String {
+        let rounded = (framesPerSecond * 100).rounded() / 100
+        return rounded == rounded.rounded() ? "\(Int(rounded)) FPS" : String(format: "%.2f FPS", rounded)
     }
 }

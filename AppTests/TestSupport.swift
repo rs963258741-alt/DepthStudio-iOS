@@ -87,8 +87,12 @@ enum TestVideoFactory {
     /// A video with any frame duration (e.g. 1001/60000 s for 59.94 fps) and, optionally, an
     /// AAC audio track of `audioDuration` seconds (phone videos often have audio a little
     /// longer than the video). Video and audio are written interleaved, like a camera does.
+    /// `videoStart` delays the first video frame (some cameras start the video a little after
+    /// the audio); `timescale` is the video track's time scale (600 like an iPhone, 60000 like
+    /// an action camera's 59.94 fps files).
     static func makeMovie(url: URL, size: CGSize, duration: Double, frameDuration: CMTime,
-                          audioDuration: Double? = nil, codec: AVVideoCodecType = .h264) async throws {
+                          audioDuration: Double? = nil, codec: AVVideoCodecType = .h264,
+                          videoStart: Double = 0, timescale: CMTimeScale? = nil) async throws {
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -97,6 +101,7 @@ enum TestVideoFactory {
             AVVideoHeightKey: Int(size.height)
         ])
         video.expectsMediaDataInRealTime = false
+        if let timescale { video.mediaTimeScale = timescale }
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
             kCVPixelBufferWidthKey as String: Int(size.width),
@@ -134,7 +139,8 @@ enum TestVideoFactory {
                 var created: CVPixelBuffer?
                 CVPixelBufferPoolCreatePixelBuffer(nil, pool, &created)
                 guard let buffer = created else { failure.set(); break }
-                let time = CMTimeMultiply(frameDuration, multiplier: Int32(frame))
+                let time = CMTimeAdd(CMTime(seconds: videoStart, preferredTimescale: 60000),
+                                     CMTimeMultiply(frameDuration, multiplier: Int32(frame)))
                 draw(into: buffer, size: size, time: time.seconds)
                 if !adaptor.append(buffer, withPresentationTime: time) { failure.set(); break }
                 frames.add(1)
