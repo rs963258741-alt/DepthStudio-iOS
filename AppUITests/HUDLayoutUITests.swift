@@ -119,10 +119,10 @@ final class HUDLayoutUITests: XCTestCase {
                 // (otherwise it ends up on top of a neighbour after a few shapes).
                 for (dx, dy) in [(30.0, 20.0), (-30.0, -20.0)] {
                     let before = item.frame
-                    // The element's frame includes the extra touch margin (about 16 pt around
-                    // the text): start 6 pt inside its bottom edge, about 10 pt below the text.
+                    // The element's frame is the field itself; the touch area reaches 18 pt
+                    // further: start 8 pt below the field, outside its text.
                     let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
-                        .withOffset(CGVector(dx: 0, dy: -6))
+                        .withOffset(CGVector(dx: 0, dy: 8))
                     start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)),
                                 withVelocity: .slow, thenHoldForDuration: 0.2)
                     let after = item.frame

@@ -155,16 +155,15 @@ struct HUDLiveDrag: Equatable {
     var point: HUDPoint
 }
 
-/// Takes touches in the field's frame plus `padding` around it (the frame itself, and so
-/// the layout and the accessibility frame, stays the same).
+/// Takes touches in the field's frame plus `padding` around it. Only the interaction shape
+/// grows: the layout and the accessibility frame stay the field itself (a padded frame made
+/// the small floating preview look out of proportion).
 struct HUDHitArea: ViewModifier {
     let padding: CGFloat
 
     func body(content: Content) -> some View {
         content
-            .padding(padding)
-            .contentShape(Rectangle())
-            .padding(-padding)
+            .contentShape(.interaction, Rectangle().inset(by: -padding))
     }
 }
 
