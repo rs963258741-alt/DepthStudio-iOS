@@ -272,7 +272,10 @@ final class Round3UITests: XCTestCase {
             let found = expectation(for: NSPredicate(format: "label CONTAINS %@", text), evaluatedWith: spec)
             wait(for: [found], timeout: 10)
         }
-        expectSpec("720 × 1280（720P")
+        // The sample video of this round's material (UITestSupport): 1080×1920 for material 2,
+        // otherwise 720×1280. The output keeps the source's quality in every shape.
+        let fullHD = ProcessInfo.processInfo.environment["DS_MATERIAL"] == "2"
+        expectSpec(fullHD ? "1080 × 1920（1080P" : "720 × 1280（720P")
         let exportButton = app.buttons["export.start"]
         XCTAssertTrue(exportButton.exists)
         XCTAssertTrue(exportButton.label.contains("輸出影片"), exportButton.label)
@@ -281,6 +284,6 @@ final class Round3UITests: XCTestCase {
         bringIntoView(landscape, in: app)
         landscape.tap()
         bringIntoView(spec, in: app)
-        expectSpec("1280 × 720（720P")
+        expectSpec(fullHD ? "1920 × 1080（1080P" : "1280 × 720（720P")
     }
 }
