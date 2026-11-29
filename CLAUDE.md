@@ -13,7 +13,7 @@
 
 - 原生 SwiftUI App，Xcode 專案由 **XcodeGen** 依 `project.yml` 產生（repo 內沒有 `.xcodeproj`）。
 - 啟動流程：`DepthStudioRootView`（`ContentView.swift`）→ 啟動動畫 → `ModeSelectionView` 選模式 → 深度潛水 `ContentView` 或泳池平潛 `PoolModeView`。兩種模式各自獨立的介面。
-- 泳池平潛（V1 基礎模式）：`PoolTimeline.swift`（泳池長度、時間節點、距離插值、分段平均速率、趟次）、`PoolHUDSettings.swift`（15 個 HUD 欄位）、`PoolHUDOverlay.swift`（預覽 HUD 與距離／速率雙曲線）、`PoolVideoHUDLayer.swift`（輸出用 HUD layer）、`PoolModeView.swift`（畫面）。輸出共用 `DiveVideoExporter.exportVideo`（依來源畫質、音訊、MP4 驗證）。
+- 泳池平潛（V1 基礎模式）：`PoolTimeline.swift`（泳池長度、時間節點、距離插值、分段平均速率、趟次）、`PoolHUDSettings.swift`（HUD 欄位，1.7 起 9 個）、`PoolHUDOverlay.swift`（預覽 HUD 與距離／速率雙曲線）、`PoolVideoHUDLayer.swift`（輸出用 HUD layer）、`PoolModeView.swift`（畫面）。輸出共用 `DiveVideoExporter.exportVideo`（依來源畫質、音訊、MP4 驗證）。
 - 泳池平潛下一階段（尚未實作）：AI 人體與背景追蹤、浮動速率、任意時間點距離校正（V1.1／V1.2），踢動頻率與滑行效率（V2.0）。
 - 共用元件（`StudioShared.swift`）：`OutputAspect`（原始／1:1／4:5／9:16／16:9）、`ExportSizing`（輸出依來源畫質：像素量等於來源、上限 3840×2160 的像素量；4K 來源 9:16 = 2160×3840，1080P 來源 9:16 = 1080×1920）、`HUDSnapping`（拖曳時先吸附畫面正中央，再吸附其他欄位）、`HUDMetrics`（HUD 尺寸以畫面短邊為基準，預覽與輸出共用）、`PlaybackController`（@Observable，只有讀取時間的子 View 會在播放時重繪）、`PlayerLayerView`（aspect-fill，與輸出的置中裁切相同）、浮動「預覽影像」、`ExportProgressClock`（剩餘時間）、`HUDLayoutPresetStore`／`HUDPresetSettings`（「將目前排版設為預設1／2」與「預設1／預設2」；預設1 的 key 沿用 1.2 的「設為預設」，「恢復預設位置」只還原預設1 的位置與大小旋轉）。
 - 樣式（`HUDStyle.swift`）：`HUDItemStyle`（每個欄位的字體顏色、陰影、對比，存在設定的 `styles`；舊版設定用 `decodeIfPresent` 讀，缺欄位不會被重設）、`HUDTextLook`（每種文字的字型、顏色、光暈；預覽 `HUDTextView` 與輸出 `HUDLayerFactory.textItem` 共用）、`HUDIdentityView`、`HUDStyleEditor`、`HUDPresetButtons`。所有尺寸都以 `HUDMetrics.unit／point` 計算（最小值也是），所以浮動預覽（即時播放器）與舞台、輸出等比例一致。
