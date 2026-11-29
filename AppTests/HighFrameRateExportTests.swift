@@ -62,7 +62,8 @@ final class HighFrameRateExportTests: XCTestCase {
         try await TestVideoFactory.makeMovie(url: source, size: size, duration: duration,
                                              frameDuration: frameDuration, audioDuration: duration + 0.12)
         let sourceAsset = AVURLAsset(url: source)
-        let sourceTrack = try await XCTUnwrap(sourceAsset.loadTracks(withMediaType: .video).first)
+        let sourceTracks = try await sourceAsset.loadTracks(withMediaType: .video)
+        let sourceTrack = try XCTUnwrap(sourceTracks.first)
         let sourceRate = try await sourceTrack.load(.nominalFrameRate)
         let sourceRange = try await sourceTrack.load(.timeRange)
         let sourceDuration = try await sourceAsset.load(.duration).seconds
@@ -78,13 +79,15 @@ final class HighFrameRateExportTests: XCTestCase {
                                            aspect: .original, outputURL: output, progress: progress, completion: completion)
             }
             let asset = AVURLAsset(url: url)
-            let track = try await XCTUnwrap(asset.loadTracks(withMediaType: .video).first)
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let track = try XCTUnwrap(tracks.first)
             let natural = try await track.load(.naturalSize)
             let rate = try await track.load(.nominalFrameRate)
             let range = try await track.load(.timeRange)
             let audio = try await asset.loadTracks(withMediaType: .audio)
             let frames = try Self.countFrames(asset: asset, track: track)
-            let result = Result(url: url, size: natural, frameRate: Double(rate), duration: try await asset.load(.duration).seconds,
+            let total = try await asset.load(.duration).seconds
+            let result = Result(url: url, size: natural, frameRate: Double(rate), duration: total,
                                 videoDuration: range.duration.seconds, frameCount: frames, hasAudio: !audio.isEmpty)
             print("[fps-test] \(label) export OK in \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(Int(natural.width))×\(Int(natural.height)), \(rate) fps, \(frames) frames, video \(range.duration.seconds) s, audio \(!audio.isEmpty)")
             return result
