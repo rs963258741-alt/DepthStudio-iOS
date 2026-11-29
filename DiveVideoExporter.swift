@@ -683,6 +683,21 @@ enum ExportFrameRate {
                       preset: needsHEVC ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality)
     }
 
+    /// 「60 FPS・HEVC」 of an exported file, for the completion message.
+    static func summary(of url: URL) async -> String? {
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let rate = try? await track.load(.nominalFrameRate), rate > 0 else { return nil }
+        let codec = (try? await track.load(.formatDescriptions))?.first.map { CMFormatDescriptionGetMediaSubType($0) }
+        let name: String
+        switch codec ?? 0 {
+        case kCMVideoCodecType_HEVC: name = "HEVC"
+        case kCMVideoCodecType_H264: name = "H.264"
+        default: name = ""
+        }
+        return name.isEmpty ? label(Double(rate)) : "\(label(Double(rate)))・\(name)"
+    }
+
     /// 「59.94 FPS」, 「60 FPS」.
     static func label(_ framesPerSecond: Double) -> String {
         let rounded = (framesPerSecond * 100).rounded() / 100

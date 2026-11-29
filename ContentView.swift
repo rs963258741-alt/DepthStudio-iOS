@@ -922,7 +922,12 @@ struct ContentView: View {
                 case .success(let outputURL):
                     exportedVideoURL = outputURL
                     ExportNaming.recordExport(at: outputURL, originalName: videoOriginalName ?? videoURL.lastPathComponent)
-                    exportInfo = "MP4 已完成：\(outputURL.lastPathComponent)（\(outputSpecText.replacingOccurrences(of: "輸出規格：", with: ""))），已通過影片軌、尺寸、音訊及 MP4 容器檢查。"
+                    exportInfo = "MP4 已完成：\(outputURL.lastPathComponent)（\(outputSpecText.replacingOccurrences(of: "輸出規格：", with: ""))），已通過影片軌、尺寸、影格率、音訊及 MP4 容器檢查。"
+                    Task { @MainActor in
+                        if let rate = await ExportFrameRate.summary(of: outputURL) {
+                            exportInfo = exportInfo.replacingOccurrences(of: "依來源畫質）", with: "依來源畫質，\(rate)）")
+                        }
+                    }
                     Task { await saveExportToPhotos(outputURL) }
                 case .failure(let error):
                     errorMessage = "影片輸出失敗：\(error.localizedDescription)"

@@ -103,8 +103,7 @@ final class HighFrameRateExportTests: XCTestCase {
             let result = Result(url: url, size: natural, frameRate: Double(rate), duration: total,
                                 videoDuration: range.duration.seconds, frameCount: frames, hasAudio: !audio.isEmpty)
             let descriptions = try await track.load(.formatDescriptions)
-            let codec = descriptions.first.map { CMFormatDescriptionGetMediaSubType($0) }
-                .map { code in String((0..<4).map { Character(UnicodeScalar(UInt8((code >> (24 - $0 * 8)) & 0xFF))) }) } ?? "?"
+            let codec = descriptions.first.map { Self.fourCC(CMFormatDescriptionGetMediaSubType($0)) } ?? "?"
             print("[fps-test] \(label) export OK in \(String(format: "%.1f", Date().timeIntervalSince(started))) s: \(Int(natural.width))×\(Int(natural.height)), \(rate) fps, \(codec), \(frames) frames, video \(range.duration.seconds) s, audio \(!audio.isEmpty)")
             return result
         } catch {
@@ -134,6 +133,16 @@ final class HighFrameRateExportTests: XCTestCase {
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish(.failure(ExportTimeout(seconds: timeout))) }
             start { finish($0) }
         }
+    }
+
+    /// 'avc1', 'hvc1' … of a codec type.
+    private static func fourCC(_ code: FourCharCode) -> String {
+        var text = ""
+        for shift in [24, 16, 8, 0] {
+            let byte = UInt8((code >> UInt32(shift)) & 0xFF)
+            text.append(Character(UnicodeScalar(byte)))
+        }
+        return text
     }
 
     private static func countFrames(asset: AVAsset, track: AVAssetTrack) throws -> Int {
