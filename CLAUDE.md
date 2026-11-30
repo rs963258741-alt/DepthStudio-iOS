@@ -33,6 +33,7 @@
 - HUD 欄位的手勢必須加在 `.position()` 之前（否則觸控範圍變成整個畫面），並用 `.allowsHitTesting(isEditing)`。
 - 泳池平潛速率：`PoolTimeline` 以 0.1 秒為單位的速率曲線，各段距離固定等於標記；`PoolMotionAnalyzer`（Vision 光流＋人體／顯著物偵測）提供 AI 形狀，否則為 ±0.22 m/s 內的模擬浮動。
 - `project.yml` 的 `sources:` 是**逐檔列出**。新增 Swift 檔／資源時必須同步加進去，否則不會被編譯。
+- 國家選項（1.7.1）：已移除「中華民國」與 `FlagROC` 圖檔（為了在中國大陸 App Store 上架）；舊設定的 `roc` 由 `mergingDefaults` 改為中華台北。網頁版對照基準不變。
 - 依賴：Garmin FIT Objective-C SDK（Swift Package，鎖定 revision）。
 - Bundle ID：`com.bananaflow.depthstudio`；最低 iOS 17；只支援 iPhone。
 - `index.html`、`sw.js`、`fit-import.js` 是網頁版 V8.18 的對照基準，**不要修改**（`tests/test_web_native_parity.py` 會檢查）。

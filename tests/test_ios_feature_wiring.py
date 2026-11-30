@@ -75,7 +75,7 @@ class IOSFeatureWiringTests(unittest.TestCase):
     def test_xcodegen_includes_all_new_assets_and_settings(self):
         self.assertIn("- path: HUDSettings.swift", PROJECT)
         self.assertIn("NSPhotoLibraryAddUsageDescription", PROJECT)
-        for asset in ["JiaoliuLogo.imageset", "FlagROC.imageset", "FlagHongKong.imageset",
+        for asset in ["JiaoliuLogo.imageset", "FlagHongKong.imageset",
                       "FlagChina.imageset", "FlagSouthKorea.imageset", "FlagMalaysia.imageset",
                       "FlagJapan.imageset", "FlagChineseTaipei.imageset"]:
             self.assertTrue((ROOT / "Assets.xcassets" / asset).is_dir(), asset)

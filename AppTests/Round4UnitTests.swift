@@ -81,6 +81,8 @@ final class Round4UnitTests: XCTestCase {
         XCTAssertEqual(settings.positions["depthValue"], HUDPoint(x: 17, y: 18), "the user's position is kept")
         XCTAssertEqual(settings.visibility["depthGauge"], true, "the new gauge is listed and shown")
         XCTAssertEqual(settings.displayName, "A")
+        XCTAssertEqual(settings.country, "chinesetaipei", "the removed 中華民國 option falls back to 中華台北")
+        XCTAssertFalse(HUDCountryOption.all.contains { $0.id == "roc" })
 
         let pool = """
         {"positions":{"distanceUnit":{"x":43,"y":24}},"visibility":{"distanceUnit":false}}

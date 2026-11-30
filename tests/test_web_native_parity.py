@@ -60,9 +60,13 @@ class WebV818NativeParityTests(unittest.TestCase):
         self.assertEqual(expected_visibility, native_visibility)
 
     def test_identity_options_match_web(self):
-        for flag in ["roc", "hongkong", "china", "southkorea", "malaysia", "japan", "chinesetaipei"]:
+        for flag in ["hongkong", "china", "southkorea", "malaysia", "japan", "chinesetaipei"]:
             self.assertIn(f'.init(id: "{flag}"', SETTINGS)
             self.assertIn(f'<option value="{flag}"', WEB)
+        # 1.7.1: 中華民國 removed from the app (App Store in mainland China); the web
+        # reference keeps it.
+        self.assertNotIn('.init(id: "roc"', SETTINGS)
+        self.assertFalse((ROOT / "Assets.xcassets" / "FlagROC.imageset").exists())
         for dive_type in ["CWTB", "CNF", "CWT", "FIM", "VWT", "DPV"]:
             self.assertIn(f'"{dive_type}"', SETTINGS)
             self.assertIn(f'<option value="{dive_type}"', WEB)

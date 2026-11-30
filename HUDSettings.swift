@@ -45,8 +45,9 @@ struct HUDCountryOption: Identifiable, Hashable {
     let title: String
     let assetName: String
 
+    /// 1.7.1: 「中華民國」 was removed (for the App Store in mainland China); a saved "roc"
+    /// falls back to 中華台北 in `mergingDefaults`.
     static let all: [HUDCountryOption] = [
-        .init(id: "roc", title: "中華民國 Republic of China", assetName: "FlagROC"),
         .init(id: "hongkong", title: "香港 Hong Kong", assetName: "FlagHongKong"),
         .init(id: "china", title: "中國 China", assetName: "FlagChina"),
         .init(id: "southkorea", title: "韓國 South Korea", assetName: "FlagSouthKorea"),
