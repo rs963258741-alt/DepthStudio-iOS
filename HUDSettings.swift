@@ -18,7 +18,7 @@ struct HUDItemDefinition: Identifiable, Hashable {
     /// video time, chart title, device name and maximum depth fields were removed.
     static let all: [HUDItemDefinition] = [
         .init(id: "identityGroup", title: "姓名、國旗與潛水種類"),
-        .init(id: "depthValue", title: "即時深度數值與單位"),
+        .init(id: "depthValue", title: "即時深度（數值、單位與標籤）"),
         .init(id: "elapsedValue", title: "潛水時間（數值與標籤）"),
         .init(id: "tempValue", title: "水溫（數值與標籤）"),
         .init(id: "speedValue", title: "深度變化速度（數值與標籤）"),

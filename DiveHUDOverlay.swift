@@ -88,7 +88,7 @@ struct DiveHUDOverlay: View {
                 let text = reading.flatMap { spec.live?($0) } ?? previewText(id, spec: spec)
                 if let label = spec.label {
                     HUDLabeledValueView(value: text, valueLook: spec.look, label: label, labelLook: .label,
-                                        labelFirst: spec.labelFirst, style: style, unit: unit)
+                                        labelFirst: spec.labelFirst, style: style, unit: unit, unitLabel: spec.unit)
                 } else {
                     HUDTextView(text: text, look: spec.look, style: style, unit: unit, unitLabel: spec.unit)
                 }

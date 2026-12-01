@@ -125,6 +125,8 @@ final class Version17Tests: XCTestCase {
         func spec(_ id: String) -> DiveVideoExporter.DepthTextSpec? {
             DiveVideoExporter.textSpec(for: id, maximumDepth: 10, deviceName: "X")
         }
+        XCTAssertEqual(spec("depthValue")?.label, "DEPTH", "1.7.2: the depth has its label too")
+        XCTAssertEqual(spec("depthValue")?.unit, "M")
         XCTAssertEqual(spec("elapsedValue")?.label, "DIVE TIME")
         XCTAssertEqual(spec("tempValue")?.label, "WATER TEMP")
         XCTAssertEqual(spec("speedValue")?.label, "DEPTH / SEC")
@@ -163,7 +165,7 @@ final class Version17Tests: XCTestCase {
             let exported = try XCTUnwrap(HUDOverlayRenderer(root: hud).still(at: 2.0, background: grey))
             TestArtifacts.save(TestArtifacts.sideBySide(UIImage(cgImage: preview), UIImage(cgImage: exported), height: 640),
                                name: "value-blocks-\(Int(stage.width))x\(Int(stage.height))-preview-vs-export.png")
-            for id in ["elapsedValue", "tempValue", "speedValue"] {
+            for id in ["depthValue", "elapsedValue", "tempValue", "speedValue"] {
                 let region = PixelCompare.region(around: settings.positions[id]!, halfWidth: 0.12, halfHeight: 0.06)
                 let difference = PixelCompare.meanDifference(preview, exported, size: stage, region: region)
                 print("[export-test] value block \(id) \(Int(stage.width))x\(Int(stage.height)): preview vs export \(difference)")

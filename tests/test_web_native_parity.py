@@ -33,7 +33,9 @@ class WebV818NativeParityTests(unittest.TestCase):
         for item_id in native_ids:
             self.assertIn(f'case "{item_id}"', HUD + EXPORTER)
         # The unit is drawn with the depth value.
-        self.assertIn('live: { String(format: "%.1f", $0.depthMeters) }, unit: "M")', EXPORTER)
+        self.assertIn('live: { String(format: "%.1f", $0.depthMeters) }, unit: "M",', EXPORTER)
+        # 1.7.2: the depth value has its label in the same block.
+        self.assertIn('label: "DEPTH")', EXPORTER)
 
     def test_native_defaults_match_web_layout_and_visibility(self):
         layout_match = re.search(r'const DEFAULT_LAYOUT=\{([^}]+)\}', WEB)

@@ -152,9 +152,9 @@ enum HUDLayerFactory {
     /// value's text layer (the one that changes with the video time).
     static func labeledTextItem(_ value: String, look: HUDTextLook, label: String, labelLook: HUDTextLook,
                                 labelFirst: Bool, style: HUDItemStyle, unit: CGFloat,
-                                width: CGFloat? = nil) -> HUDTextItem {
+                                width: CGFloat? = nil, unitLabel: String? = nil) -> HUDTextItem {
         let layout = HUDLabeledValueLayout(valueLook: look, labelLook: labelLook, unit: unit, labelFirst: labelFirst)
-        let valueItem = textItem(value, look: look, style: style, unit: unit, width: width)
+        let valueItem = textItem(value, look: look, style: style, unit: unit, width: width, unitLabel: unitLabel)
         let labelItem = textItem(label, look: labelLook, style: style, unit: unit)
         let blockWidth = max(valueItem.item.bounds.width, labelItem.item.bounds.width)
         let block = CALayer()

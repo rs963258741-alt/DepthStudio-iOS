@@ -328,7 +328,8 @@ final class DiveVideoExporter {
                 if let label = spec.label {
                     made = HUDLayerFactory.labeledTextItem(spec.text, look: spec.look, label: label, labelLook: .label,
                                                            labelFirst: spec.labelFirst, style: style, unit: unit,
-                                                           width: spec.live == nil ? nil : max(unit * 0.9, 10))
+                                                           width: spec.live == nil ? nil : max(unit * 0.9, 10),
+                                                           unitLabel: spec.unit)
                 } else {
                     made = HUDLayerFactory.textItem(spec.text, look: spec.look, style: style, unit: unit,
                                                     width: spec.live == nil ? nil : max(unit * 0.9, 10),
@@ -374,7 +375,8 @@ final class DiveVideoExporter {
     static func textSpec(for id: String, maximumDepth: Double, deviceName: String) -> DepthTextSpec? {
         switch id {
         case "depthValue":
-            return DepthTextSpec(text: "--.-", look: .depthValue, live: { String(format: "%.1f", $0.depthMeters) }, unit: "M")
+            return DepthTextSpec(text: "--.-", look: .depthValue, live: { String(format: "%.1f", $0.depthMeters) }, unit: "M",
+                                 label: "DEPTH")
         case "elapsedValue":
             return DepthTextSpec(text: "--:--", look: .value, live: { DiveVideoExporter.timeLabel($0.elapsedSeconds) },
                                  label: "DIVE TIME")

@@ -342,6 +342,8 @@ struct HUDLabeledValueView: View {
     let labelFirst: Bool
     let style: HUDItemStyle
     let unit: CGFloat
+    /// The value's unit (「M」), drawn at the value's bottom right as in `HUDTextView`.
+    var unitLabel: String? = nil
 
     var body: some View {
         let layout = HUDLabeledValueLayout(valueLook: valueLook, labelLook: labelLook, unit: unit, labelFirst: labelFirst)
@@ -362,7 +364,7 @@ struct HUDLabeledValueView: View {
     }
 
     private func valueText(_ layout: HUDLabeledValueLayout) -> some View {
-        HUDTextView(text: value, look: valueLook, style: style, unit: unit).frame(height: layout.valueHeight)
+        HUDTextView(text: value, look: valueLook, style: style, unit: unit, unitLabel: unitLabel).frame(height: layout.valueHeight)
     }
 }
 
