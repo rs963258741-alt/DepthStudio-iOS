@@ -165,7 +165,9 @@ final class Version17Tests: XCTestCase {
             let exported = try XCTUnwrap(HUDOverlayRenderer(root: hud).still(at: 2.0, background: grey))
             TestArtifacts.save(TestArtifacts.sideBySide(UIImage(cgImage: preview), UIImage(cgImage: exported), height: 640),
                                name: "value-blocks-\(Int(stage.width))x\(Int(stage.height))-preview-vs-export.png")
-            for id in ["depthValue", "elapsedValue", "tempValue", "speedValue"] {
+            // The depth block (large glowing digits) is checked by position instead, in
+            // Round4UnitTests.testTheUnitSitsAtTheBottomRightOfTheValueInPreviewAndExport.
+            for id in ["elapsedValue", "tempValue", "speedValue"] {
                 let region = PixelCompare.region(around: settings.positions[id]!, halfWidth: 0.12, halfHeight: 0.06)
                 let difference = PixelCompare.meanDifference(preview, exported, size: stage, region: region)
                 print("[export-test] value block \(id) \(Int(stage.width))x\(Int(stage.height)): preview vs export \(difference)")

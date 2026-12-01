@@ -52,6 +52,10 @@ final class Round4UnitTests: XCTestCase {
     /// The unit letter's cyan (97, 232, 255). The glows are at most 95% of it, so they are
     /// not counted.
     private static func isUnitCyan(_ r: Int, _ g: Int, _ b: Int, _ a: Int) -> Bool { r < 140 && g > 223 && b > 246 }
+    /// The label's muted colour (191, 235, 247).
+    private static func isLabel(_ r: Int, _ g: Int, _ b: Int, _ a: Int) -> Bool {
+        (170...215).contains(r) && g > 220 && b > 235
+    }
 
     // MARK: Unit fixed to the value
 
@@ -99,6 +103,25 @@ final class Round4UnitTests: XCTestCase {
         for time in [1.0, 2.0, 3.2] {
             let exported = try XCTUnwrap(renderer.still(at: time, background: black))
             let shown = try preview(settings, at: time)
+            // 1.7.2: the DEPTH label sits above the number, centred on the line, at the same
+            // place in the preview and the export.
+            var boxes: [String: [CGRect]] = [:]
+            for (name, image) in [("export", exported), ("preview", shown)] {
+                let w = CGFloat(image.width), h = CGFloat(image.height)
+                func normalized(_ r: CGRect) -> CGRect { CGRect(x: r.minX / w, y: r.minY / h, width: r.width / w, height: r.height / h) }
+                let label = try XCTUnwrap(PixelCompare.box(image, where: Self.isLabel), "\(name) label at \(time)")
+                let digits = try XCTUnwrap(PixelCompare.box(image, where: Self.isWhite))
+                let letter = try XCTUnwrap(PixelCompare.box(image, where: Self.isUnitCyan))
+                XCTAssertLessThan(label.rect.maxY, digits.rect.minY, "\(name): label above the number")
+                XCTAssertEqual(label.rect.midX, digits.rect.union(letter.rect).midX, accuracy: w * 0.03, "\(name): label centred")
+                boxes[name] = [label.rect, digits.rect, letter.rect].map(normalized)
+            }
+            for (part, (a, b)) in zip(["label", "number", "unit"], zip(boxes["export"]!, boxes["preview"]!)) {
+                print("[round4] \(part) \(time) s: export \(a), preview \(b)")
+                XCTAssertEqual(a.midX, b.midX, accuracy: 0.012, "\(part): same place in the preview and the export")
+                XCTAssertEqual(a.midY, b.midY, accuracy: 0.012, "\(part): same place in the preview and the export")
+                XCTAssertEqual(a.height, b.height, accuracy: 0.012, "\(part): same size in the preview and the export")
+            }
             for (name, image) in [("export", exported), ("preview", shown)] {
                 let number = try XCTUnwrap(PixelCompare.box(image, where: Self.isWhite), "\(name) number at \(time)")
                 let unit = try XCTUnwrap(PixelCompare.box(image, where: Self.isUnitCyan), "\(name) unit at \(time)")
