@@ -81,7 +81,7 @@ struct PoolHUDOverlay: View {
                 let text = reading.flatMap { spec.live?($0) } ?? placeholder(for: id, spec: spec)
                 if let label = spec.label {
                     HUDLabeledValueView(value: text, valueLook: spec.look, label: label, labelLook: .label,
-                                        labelFirst: spec.labelFirst, style: style, unit: unit)
+                                        labelFirst: spec.labelFirst, style: style, unit: unit, unitLabel: spec.unit)
                 } else {
                     HUDTextView(text: text, look: spec.look, style: style, unit: unit, unitLabel: spec.unit)
                 }
@@ -105,7 +105,7 @@ struct PoolHUDOverlay: View {
     /// Texts without a timeline (no start/finish marked yet).
     private static func placeholderSpec(for id: String) -> PoolHUDLayerBuilder.TextSpec? {
         switch id {
-        case "distanceValue": return .init(text: "0.0", look: .distanceValue, unit: "M")
+        case "distanceValue": return .init(text: "0.0", look: .distanceValue, unit: "M", label: "DISTANCE")
         case "profileTitle": return .init(text: "DISTANCE  /  SPEED PROFILE", look: .title)
         case "averageSpeed": return .init(text: "AVG 0.00 M/S", look: .small)
         default: return nil

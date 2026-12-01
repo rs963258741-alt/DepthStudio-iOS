@@ -127,6 +127,11 @@ final class Version17Tests: XCTestCase {
         }
         XCTAssertEqual(spec("depthValue")?.label, "DEPTH", "1.7.2: the depth has its label too")
         XCTAssertEqual(spec("depthValue")?.unit, "M")
+        let poolTimeline = try XCTUnwrap(try? PoolTimeline(session: PoolSession.demo))
+        let poolSpec = PoolHUDLayerBuilder(timeline: poolTimeline, settings: PoolHUDSettings(), videoDuration: 160)
+            .textSpec(for: "distanceValue")
+        XCTAssertEqual(poolSpec?.label, "DISTANCE", "1.7.2: the pool distance has its label too")
+        XCTAssertEqual(poolSpec?.unit, "M")
         XCTAssertEqual(spec("elapsedValue")?.label, "DIVE TIME")
         XCTAssertEqual(spec("tempValue")?.label, "WATER TEMP")
         XCTAssertEqual(spec("speedValue")?.label, "DEPTH / SEC")

@@ -74,7 +74,8 @@ struct PoolHUDLayerBuilder {
                 if let label = spec.label {
                     made = HUDLayerFactory.labeledTextItem(spec.text, look: spec.look, label: label, labelLook: .label,
                                                            labelFirst: spec.labelFirst, style: style, unit: unit,
-                                                           width: spec.live == nil ? nil : max(unit * 0.9, 10))
+                                                           width: spec.live == nil ? nil : max(unit * 0.9, 10),
+                                                           unitLabel: spec.unit)
                 } else {
                     made = HUDLayerFactory.textItem(spec.text, look: spec.look, style: style, unit: unit,
                                                     width: spec.live == nil ? nil : max(unit * 0.9, 10),
@@ -105,7 +106,8 @@ struct PoolHUDLayerBuilder {
         switch id {
         case "hudClock": return TextSpec(text: "00:00", look: .clock, live: { PoolFormat.clock($0.videoTime) })
         case "distanceValue":
-            return TextSpec(text: "0.0", look: .distanceValue, live: { PoolFormat.distance($0.distance) }, unit: "M")
+            return TextSpec(text: "0.0", look: .distanceValue, live: { PoolFormat.distance($0.distance) }, unit: "M",
+                            label: "DISTANCE")
         case "elapsedValue":
             return TextSpec(text: "00:00", look: .value, live: { PoolFormat.clock($0.elapsedSeconds) }, label: "DIVE TIME")
         case "lapValue": return TextSpec(text: "01 / 01", look: .value, live: { PoolFormat.lap($0) }, label: "LAP")

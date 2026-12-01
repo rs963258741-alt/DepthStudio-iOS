@@ -11,7 +11,7 @@ struct PoolHUDItemDefinition: Identifiable, Hashable {
     static let all: [PoolHUDItemDefinition] = [
         .init(id: "hudClock", title: "影片時間"),
         .init(id: "identityGroup", title: "姓名、國旗與項目"),
-        .init(id: "distanceValue", title: "累積距離數值與單位"),
+        .init(id: "distanceValue", title: "累積距離（數值、單位與標籤）"),
         .init(id: "elapsedValue", title: "閉氣時間（數值與標籤）"),
         .init(id: "lapValue", title: "目前趟次（數值與標籤）"),
         .init(id: "speedValue", title: "估算速率（數值與標籤）"),
