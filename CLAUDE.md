@@ -38,6 +38,7 @@
 - Bundle ID：`com.bananaflow.depthstudio`；最低 iOS 17；只支援 iPhone。
 - `index.html`、`sw.js`、`fit-import.js` 是網頁版 V8.18 的對照基準，**不要修改**（`tests/test_web_native_parity.py` 會檢查）。
 - IPA 為**未簽名**，由 AltStore 用使用者的 Apple ID 簽名。不要加入簽名設定或需要付費開發者帳號的 entitlements／capabilities。
+- App Store／TestFlight（2026-12 準備）：另一條流程 `.github/workflows/ios-appstore.yml` + `scripts/appstore_build.sh`，只在這裡用開發者帳號簽名（API 金鑰在 GitHub secrets：`ASC_ISSUER_ID`、`ASC_KEY_ID`、`ASC_PRIVATE_KEY`、`APPLE_TEAM_ID`；build number = run + 2000）。觸發：commit message 含 `[appstore]`（`[appstore check]` 只檢查不上傳）。AltStore 流程與 `project.yml` 的 `CODE_SIGNING_ALLOWED: NO` 不變。上架資料、隱私權政策：`APPSTORE.md`、`PRIVACY.md`。
 
 ## 版本號
 

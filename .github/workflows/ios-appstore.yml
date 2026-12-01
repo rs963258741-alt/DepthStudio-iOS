@@ -1,0 +1,85 @@
+name: iOS App Store / TestFlight
+
+# Started by hand (Actions → iOS App Store / TestFlight → Run workflow, or the API), or by a
+# push to a claude/** branch whose commit message contains "[appstore]" (a workflow that is
+# not on the default branch yet cannot be started by hand).
+# Builds the app signed with the developer account and uploads it to App Store Connect;
+# after processing it appears in TestFlight. The AltStore workflow (ios-build.yml,
+# unsigned) is separate and unchanged. Setup and secrets: APPSTORE.md.
+
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to App Store Connect (false = only check the signed build)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-appstore
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Tests (Linux)
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[appstore]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - run: node --test tests/fit-import.test.mjs
+
+  appstore:
+    name: Signed build and upload (macOS)
+    needs: checks
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: bash scripts/select_xcode.sh
+
+      - name: Archive, sign and upload
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # A push uploads unless the message also says [appstore check].
+          UPLOAD: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.upload) || (contains(github.event.head_commit.message, '[appstore check]') && 'false' || 'true') }}
+        run: |
+          # Own build-number range (2000+), above every AltStore build (1000+), rising
+          # with every run as App Store Connect requires.
+          export APP_BUILD_NUMBER=$((GITHUB_RUN_NUMBER + 2000))
+          bash scripts/appstore_build.sh
+
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: appstore-logs-${{ github.run_number }}
+          path: |
+            build/appstore/*.log
+            build/appstore/build-info.env
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summary
+        if: success()
+        run: |
+          source build/appstore/build-info.env
+          {
+            echo "### Depth Studio ${APP_VERSION} (build ${APP_BUILD_NUMBER})"
+            if [[ "$UPLOADED" == "true" ]]; then
+              echo "Uploaded to App Store Connect. It shows in TestFlight after processing."
+            else
+              echo "Signed build checked (not uploaded)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

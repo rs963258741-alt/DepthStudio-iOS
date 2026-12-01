@@ -17,6 +17,8 @@ settings:
     INFOPLIST_KEY_UIUserInterfaceStyle: Dark
     INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.video
     INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Depth Studio 會將輸出的潛水影片儲存到你的照片圖庫。"
+    # App Store: no encryption beyond the system's (no export compliance questions per upload).
+    INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     CODE_SIGNING_ALLOWED: NO
 targets:
   DepthStudio:
