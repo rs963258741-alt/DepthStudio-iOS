@@ -8,7 +8,7 @@ AltStore 版本（`ios-build.yml`，未簽名）照舊；App Store 版本是另�
    Bundle ID 選 Explicit，填 `com.bananaflow.depthstudio`，描述 `DepthStudio`，不用勾任何 Capability。
 2. App Store Connect → Business：同意「Free Apps」協議（日後改付費時再補「Paid Apps」協議與稅務、銀行資料）。
 3. App Store Connect → 我的 App → `+` → 新增 App：平台 iOS、名稱 `DepthStudio`、主要語言 繁體中文、Bundle ID 選上面那個、SKU 例如 `depthstudio-ios`、完整存取權。
-4. App Store Connect → 使用者與存取 → 整合 → App Store Connect API → 產生 API 金鑰：名稱 `GitHub CI`、存取權「App 管理（App Manager）」。下載 `AuthKey_XXXX.p8`（只能下載一次），記下 Key ID 與 Issuer ID。
+4. App Store Connect → 使用者與存取 → 整合 → App Store Connect API → 產生 API 金鑰：名稱 `GitHub CI`、存取權「管理（Admin）」（雲端代管的發佈憑證只有 Admin 金鑰能用；App 管理權限會在匯出時出現 Cloud signing permission error）。下載 `AuthKey_XXXX.p8`（只能下載一次），記下 Key ID 與 Issuer ID。
 5. GitHub → DepthStudio-iOS → Settings → Secrets and variables → Actions → New repository secret，新增四個（**不要貼在對話裡**）：
 
 | 名稱 | 內容 |
