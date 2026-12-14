@@ -17,6 +17,9 @@ struct DiveHUDOverlay: View {
     /// Fields not shown whatever their switch says (1.8: 水溫 in the manual-node mode, which
     /// has no temperature source).
     var hiddenIDs: Set<String> = []
+    /// 1.8.1: the dive's declared depth and Early Turn (02); the yellow mark shows from the
+    /// turn to the end of the dive (`showsTurn(at:)`, the same rule as the export).
+    var turnPlan: EarlyTurnPlan = .none
 
     @State private var dragOrigins: [String: HUDPoint] = [:]
     @State private var liveDrag: HUDLiveDrag?
@@ -84,9 +87,7 @@ struct DiveHUDOverlay: View {
                         radius: HUDChartColors.glowRadius * HUDMetrics.point(unit: unit))
                 .hudDropShadow(style, point: HUDMetrics.point(unit: unit))
         case "depthGauge":
-            DepthGaugeView(geometry: DepthGaugeGeometry(unit: unit, maximumDepth: gaugeMaximum, mirrored: settings.gaugeMirrored,
-                                                        earlyTurnDepth: settings.earlyTurnDepth),
-                           depth: reading?.depthMeters, style: style)
+            DepthGaugeView(geometry: gaugeGeometry(unit: unit), depth: reading?.depthMeters, style: style)
         default:
             if let spec = DiveVideoExporter.textSpec(for: id, maximumDepth: maximumDepth, deviceName: deviceName) {
                 let text = reading.flatMap { spec.live?($0) } ?? previewText(id, spec: spec)
@@ -103,14 +104,22 @@ struct DiveHUDOverlay: View {
     /// The gauge's scale covers the deepest sample, like the export.
     private var gaugeMaximum: Double { max(maximumDepth, samples.map(\.depthMeters).max() ?? 0) }
 
+    /// The gauge of this moment: mirror, declared depth, and the Early Turn while it shows.
+    private func gaugeGeometry(unit: CGFloat) -> DepthGaugeGeometry {
+        DepthGaugeGeometry(unit: unit, maximumDepth: gaugeMaximum, mirrored: settings.gaugeMirrored,
+                           earlyTurnDepth: turnPlan.showsTurn(at: reading) ? turnPlan.turnDepth : nil,
+                           declaredDepth: turnPlan.declaredDepth)
+    }
+
     /// What a field shows, for VoiceOver and the UI tests ("12.3 M", "00:41", the gauge's depth).
     private func accessibilityText(_ id: String) -> String {
         if id == "depthGauge" {
-            let geometry = DepthGaugeGeometry(unit: 1, maximumDepth: gaugeMaximum, mirrored: settings.gaugeMirrored,
-                                              earlyTurnDepth: settings.earlyTurnDepth)
+            let geometry = gaugeGeometry(unit: 1)
             let base = reading.map { "\(geometry.badgeText($0.depthMeters)) / \(geometry.maximumText)" } ?? geometry.maximumText
-            // 1.8: the mirror and the Early Turn mark are part of what the field shows.
+            // 1.8: the mirror and the Early Turn mark are part of what the field shows (1.8.1:
+            // and the declared depth).
             return base + (geometry.mirrored ? "｜鏡像" : "")
+                + (geometry.declared.map { "｜\(DepthGaugeGeometry.declaredText($0))" } ?? "")
                 + (geometry.earlyTurn.map { "｜Early Turn \(DepthGaugeGeometry.earlyTurnText($0))" } ?? "")
         }
         guard let spec = DiveVideoExporter.textSpec(for: id, maximumDepth: maximumDepth, deviceName: deviceName) else { return "" }

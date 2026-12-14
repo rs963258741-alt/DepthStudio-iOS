@@ -23,7 +23,11 @@ struct DepthGaugeGeometry {
     /// still goes down.
     var mirrored = false
     /// 1.8 Early Turn depth (m), drawn as a yellow mark when it is valid for the scale.
+    /// (1.8.1: set only while the mark shows, from the turn to the end of the dive.)
     var earlyTurnDepth: Double? = nil
+    /// 1.8.1 declared depth (宣告深度): 「宣告 X m」 at its value; the scale covers it too.
+    /// The real maximum depth (white badge) stays `maximumDepth`.
+    var declaredDepth: Double? = nil
 
     /// Output points per design unit.
     var factor: CGFloat { unit * Self.heightFraction / Self.designHeight }
@@ -77,7 +81,16 @@ struct DepthGaugeGeometry {
     var badgeWidth: CGFloat { badgeBodyWidth + badgeTipLength }
     var badgeCenterX: CGFloat { mirrored ? badgeTipX + badgeWidth / 2 : badgeTipX - badgeWidth / 2 }
 
-    var scale: (limit: Double, step: Double) { Self.scale(for: maximumDepth) }
+    /// The declared depth, when it is a usable depth.
+    var declared: Double? {
+        guard let depth = declaredDepth, depth.isFinite, depth > 0 else { return nil }
+        return depth
+    }
+
+    /// The depth the scale has to hold: the larger of the real maximum and the declared depth.
+    var scaleDepth: Double { max(maximumDepth, declared ?? 0) }
+
+    var scale: (limit: Double, step: Double) { Self.scale(for: scaleDepth) }
 
     /// The scale's end and label step: the smallest listed end that holds the maximum depth
     /// (87 m → 0…100 m labelled every 10 m).
@@ -157,13 +170,80 @@ struct DepthGaugeGeometry {
 
     /// The depth of the Early Turn mark, if one is set and valid for this scale.
     var earlyTurn: Double? {
-        guard let depth = earlyTurnDepth, Self.isValidEarlyTurn(depth, maximumDepth: maximumDepth) else { return nil }
+        guard let depth = earlyTurnDepth, Self.isValidEarlyTurn(depth, maximumDepth: scaleDepth) else { return nil }
         return depth
     }
 
-    static func earlyTurnText(_ depth: Double) -> String {
-        let rounded = (depth * 10).rounded() / 10
-        return rounded == rounded.rounded() ? "\(Int(rounded)) m" : String(format: "%.1f m", rounded)
+    static func earlyTurnText(_ depth: Double) -> String { depthText(depth) }
+
+    /// 「20 m」, 「29.9 m」, 「29.95 m」 (as typed, up to two decimals).
+    static func depthText(_ depth: Double) -> String {
+        let rounded = (depth * 100).rounded() / 100
+        if rounded == rounded.rounded() { return "\(Int(rounded)) m" }
+        var text = String(format: "%.2f", rounded)
+        while text.hasSuffix("0") { text.removeLast() }
+        return "\(text) m"
+    }
+
+    // MARK: Declared depth (1.8.1)
+
+    /// 「宣告 30 m」.
+    static func declaredText(_ depth: Double) -> String { "宣告 \(depthText(depth))" }
+    var declaredFontSize: CGFloat { d(13) }
+    /// The font of 「宣告 X m」, made smaller when the text would not fit the label column
+    /// (the same in the preview and the export).
+    func declaredFont(depth: Double) -> UIFont {
+        let font = Self.titleFont(size: declaredFontSize)
+        let width = (Self.declaredText(depth) as NSString).size(withAttributes: [.font: font]).width
+        let room = declaredTextBox(centerY: 0).width - d(1)
+        guard width > room, width > 0 else { return font }
+        return Self.titleFont(size: max(d(8), declaredFontSize * room / width))
+    }
+    var declaredLineWidth: CGFloat { d(2.4) }
+
+    /// The scale label that the declared text replaces (the same depth), not drawn.
+    var hiddenLabelDepth: Double? {
+        guard let declared else { return nil }
+        return majorDepths.first { abs($0 - declared) < 1e-6 }
+    }
+
+    /// The declared depth's line across the bar and its ticks.
+    func declaredLine(depth: Double) -> (CGPoint, CGPoint) {
+        let lineY = self.y(forDepth: depth)
+        let inner = mirrored ? bar.maxX + d(2) : bar.minX - d(2)
+        return (CGPoint(x: inner, y: lineY), CGPoint(x: majorTickEnd, y: lineY))
+    }
+
+    /// Centre y of 「宣告 X m」: at its depth, or moved clear of a scale label it would cover
+    /// (it then keeps a leader to its tick).
+    func declaredTextCenterY(depth: Double) -> CGFloat {
+        let target = y(forDepth: depth)
+        let clearance = d(20)
+        let others = majorDepths.filter { abs($0 - depth) >= 1e-6 }.map { y(forDepth: $0) }
+        var center = target
+        if let nearest = others.min(by: { abs($0 - target) < abs($1 - target) }), abs(nearest - target) < clearance {
+            let direction: CGFloat = target >= nearest ? 1 : -1
+            center = nearest + direction * clearance
+            if center > size.height - d(10) || center < d(10) { center = nearest - direction * clearance }
+        }
+        return min(size.height - d(10), max(d(10), center))
+    }
+
+    /// The box of 「宣告 X m」 at a centre y: in the label column, reaching to the gauge's edge
+    /// (left-aligned; mirrored, right-aligned).
+    func declaredTextBox(centerY: CGFloat) -> CGRect {
+        let height = d(18)
+        if mirrored { return CGRect(x: d(1), y: centerY - height / 2, width: labelX - d(1), height: height) }
+        return CGRect(x: labelX, y: centerY - height / 2, width: size.width - labelX - d(1), height: height)
+    }
+
+    /// From the tick to the moved text (only when the text was moved).
+    func declaredLeader(depth: Double) -> (CGPoint, CGPoint)? {
+        let textY = declaredTextCenterY(depth: depth)
+        let depthY = self.y(forDepth: depth)
+        guard abs(textY - depthY) > 0.5 else { return nil }
+        let edge = mirrored ? labelX + d(2) : labelX - d(2)
+        return (CGPoint(x: majorTickEnd, y: depthY), CGPoint(x: edge, y: textY))
     }
 
     /// The yellow line across the bar at the Early Turn depth.
@@ -249,6 +329,8 @@ enum DepthGaugeColors {
     static let earlyTurnFill = HUDColor(red: 1.0, green: 0.82, blue: 0.10)
     static let earlyTurnStroke = HUDColor(red: 0.30, green: 0.22, blue: 0.0)
     static let earlyTurnText = HUDColor(red: 0.10, green: 0.07, blue: 0.0)
+    /// 「宣告 X m」: teal, so yellow stays for the Early Turn only.
+    static let declared = HUDColor(red: 0.36, green: 0.88, blue: 0.86)
 }
 
 // MARK: - Preview
@@ -297,12 +379,13 @@ struct DepthGaugeView: View {
 
             let labelFont = DepthGaugeGeometry.numberFont(size: g.labelFontSize)
             let labelShift = DepthGaugeGeometry.capCenterShift(labelFont)
-            for depth in g.majorDepths {
+            for depth in g.majorDepths where depth != g.hiddenLabelDepth {
                 context.draw(Text(DepthGaugeGeometry.depthLabel(depth)).font(Font(labelFont as CTFont))
                                 .foregroundColor(style.text(DepthGaugeColors.label).swiftUI),
                              at: CGPoint(x: g.labelX, y: g.y(forDepth: depth) + labelShift), anchor: g.mirrored ? .trailing : .leading)
             }
 
+            if let declared = g.declared { drawDeclared(in: context, depth: declared) }
             if let turn = g.earlyTurn { drawEarlyTurn(in: context, depth: turn) }
             drawBadge(in: context, text: g.maximumText, centerY: g.y(forDepth: g.maximumDepth),
                       fill: DepthGaugeColors.maximumFill, stroke: DepthGaugeColors.maximumStroke)
@@ -313,6 +396,23 @@ struct DepthGaugeView: View {
         }
         .frame(width: g.size.width, height: g.size.height)
         .hudDropShadow(style, point: HUDMetrics.point(unit: g.unit))
+    }
+
+    /// 「宣告 X m」 (1.8.1): a teal line across the bar at the declared depth and the text in
+    /// the label column (moved off a scale label it would cover, with a leader).
+    private func drawDeclared(in context: GraphicsContext, depth: Double) {
+        let g = geometry
+        let teal = style.accent(DepthGaugeColors.declared).swiftUI
+        let (a, b) = g.declaredLine(depth: depth)
+        var line = Path()
+        line.move(to: a); line.addLine(to: b)
+        if let leader = g.declaredLeader(depth: depth) { line.move(to: leader.0); line.addLine(to: leader.1) }
+        context.stroke(line, with: .color(teal), lineWidth: g.declaredLineWidth)
+        let font = g.declaredFont(depth: depth)
+        let box = g.declaredTextBox(centerY: g.declaredTextCenterY(depth: depth))
+        context.draw(Text(DepthGaugeGeometry.declaredText(depth)).font(Font(font as CTFont)).foregroundColor(teal),
+                     at: CGPoint(x: g.mirrored ? box.maxX : box.minX, y: box.midY + DepthGaugeGeometry.capCenterShift(font)),
+                     anchor: g.mirrored ? .trailing : .leading)
     }
 
     /// The yellow Early Turn mark: a line across the bar and a tag pointing at it.
@@ -365,8 +465,10 @@ struct DepthGaugeLayerBuilder {
     let geometry: DepthGaugeGeometry
     let style: HUDItemStyle
 
+    /// `earlyTurnStart`: video time from which the Early Turn mark shows (to `diveEnd`); nil =
+    /// no mark (1.8.1: the mark is a group shown by time, not a static part).
     func makeLayer(liveTimes: [Double], diveStart: Double, diveEnd: Double, videoDuration: Double,
-                   depth: @escaping (Double) -> Double?) -> CALayer {
+                   earlyTurnStart: Double? = nil, depth: @escaping (Double) -> Double?) -> CALayer {
         let g = geometry
         let bounds = CGRect(origin: .zero, size: g.size)
         let pt = HUDMetrics.point(unit: g.unit)
@@ -410,33 +512,55 @@ struct DepthGaugeLayerBuilder {
         content.addSublayer(shape(minor, fill: nil, stroke: tickColor, lineWidth: g.minorTickWidth))
 
         let labelFont = DepthGaugeGeometry.numberFont(size: g.labelFontSize)
-        for depth in g.majorDepths {
+        for depth in g.majorDepths where depth != g.hiddenLabelDepth {
             content.addSublayer(text(DepthGaugeGeometry.depthLabel(depth), font: labelFont, x: g.labelBoxX, width: g.labelWidth,
                                      centerY: g.y(forDepth: depth), color: style.text(DepthGaugeColors.label),
                                      alignment: g.mirrored ? .right : .left))
         }
 
-        // Early Turn mark (under the badges, like the preview).
-        if let turn = g.earlyTurn {
+        // 「宣告 X m」 (static, like the preview).
+        if let declared = g.declared {
+            let teal = style.accent(DepthGaugeColors.declared)
+            let lines = CGMutablePath()
+            let (a, b) = g.declaredLine(depth: declared)
+            lines.move(to: a); lines.addLine(to: b)
+            if let leader = g.declaredLeader(depth: declared) { lines.move(to: leader.0); lines.addLine(to: leader.1) }
+            content.addSublayer(shape(lines, fill: nil, stroke: teal, lineWidth: g.declaredLineWidth))
+            let box = g.declaredTextBox(centerY: g.declaredTextCenterY(depth: declared))
+            content.addSublayer(text(DepthGaugeGeometry.declaredText(declared), font: g.declaredFont(depth: declared),
+                                     x: box.minX, width: box.width, centerY: box.midY, color: teal,
+                                     alignment: g.mirrored ? .right : .left))
+        }
+
+        // Early Turn mark (under the badges, like the preview): its own group, shown from the
+        // turn to the end of the dive.
+        if let turn = g.earlyTurn, let earlyTurnStart, earlyTurnStart <= diveEnd {
+            let group = CALayer()
+            group.contentsScale = 1
+            group.frame = bounds
             let yellow = style.accent(DepthGaugeColors.earlyTurnFill)
             let lines = CGMutablePath()
             let (a, b) = g.earlyTurnLine(depth: turn)
             lines.move(to: a); lines.addLine(to: b)
             if let leader = g.earlyTurnLeader(depth: turn) { lines.move(to: leader.0); lines.addLine(to: leader.1) }
-            content.addSublayer(shape(lines, fill: nil, stroke: yellow, lineWidth: g.d(2)))
+            group.addSublayer(shape(lines, fill: nil, stroke: yellow, lineWidth: g.d(2)))
             let tag = CALayer()
             tag.contentsScale = 1
             tag.frame = g.badgeFrame(centerY: g.earlyTurnTagCenterY(depth: turn))
             tag.addSublayer(shape(g.badgeLocalPath, fill: yellow, stroke: style.accent(DepthGaugeColors.earlyTurnStroke),
                                   lineWidth: g.badgeStrokeWidth))
-            content.addSublayer(tag)
+            group.addSublayer(tag)
             let centers = g.earlyTurnTextCenters(depth: turn)
             let ink = style.accent(DepthGaugeColors.earlyTurnText)
             for (string, size, center) in [("Early Turn", g.earlyTurnTitleFontSize, centers.title),
                                            (DepthGaugeGeometry.earlyTurnText(turn), g.earlyTurnDepthFontSize, centers.depth)] {
-                content.addSublayer(text(string, font: DepthGaugeGeometry.numberFont(size: size), x: center.x - g.badgeWidth / 2,
-                                         width: g.badgeWidth, centerY: center.y, color: ink, alignment: .center))
+                group.addSublayer(text(string, font: DepthGaugeGeometry.numberFont(size: size), x: center.x - g.badgeWidth / 2,
+                                       width: g.badgeWidth, centerY: center.y, color: ink, alignment: .center))
             }
+            // Shown/hidden per frame; the renderer's image cache keys on this state.
+            HUDLayerFactory.addVisibility(to: group, start: earlyTurnStart, end: diveEnd, duration: videoDuration,
+                                          key: "depth-gauge-early-turn")
+            content.addSublayer(group)
         }
 
         let maximum = badge(text: g.maximumText, fill: DepthGaugeColors.maximumFill, stroke: DepthGaugeColors.maximumStroke)
@@ -542,18 +666,10 @@ struct DepthGaugeLayerBuilder {
 
 // MARK: - Options (03 / HUD 外觀與自由排版, when the gauge is selected)
 
-/// 「左右鏡像」 and 「Early Turn 深度（m）」 of the depth gauge (1.8). An Early Turn value that
-/// is not a positive depth within the gauge's scale is not applied; the field says why.
+/// 「左右鏡像」 of the depth gauge (1.8). 1.8.1: the Early Turn moved to 02 (宣告深度 and
+/// Early Turn belong to the dive, not to the HUD's look), so only the mirror stays here.
 struct DepthGaugeOptionsEditor: View {
     @Binding var mirrored: Bool
-    @Binding var earlyTurnDepth: Double?
-    /// The gauge's maximum depth (its scale follows it).
-    let maximumDepth: Double
-
-    @State private var text = ""
-    @State private var error: String?
-
-    private var limit: Double { DepthGaugeGeometry.scale(for: maximumDepth).limit }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -563,66 +679,6 @@ struct DepthGaugeOptionsEditor: View {
             }
             .tint(DepthStudioColors.cyan)
             .accessibilityIdentifier("gauge.mirror")
-
-            HStack(spacing: 8) {
-                Text("Early Turn 深度（m）").font(.caption.weight(.semibold))
-                TextField("選填", text: $text)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 90)
-                    .onSubmit(apply)
-                    .accessibilityIdentifier("gauge.earlyTurn")
-                Button("套用", action: apply)
-                    .buttonStyle(.bordered).tint(DepthStudioColors.cyan)
-                    .accessibilityIdentifier("gauge.earlyTurn.apply")
-                Button("清除") {
-                    text = ""
-                    error = nil
-                    earlyTurnDepth = nil
-                }
-                .buttonStyle(.bordered).tint(DepthStudioColors.muted)
-                .accessibilityIdentifier("gauge.earlyTurn.clear")
-            }
-            if let message = error ?? outOfScaleWarning {
-                Text(message)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.orange)
-                    .accessibilityIdentifier("gauge.earlyTurn.error")
-            }
-            Text("在指示計對應深度畫上黃色「Early Turn」標記，只作註記，不改變深度、曲線或速率；空白即不顯示。")
-                .font(.caption2).foregroundStyle(.secondary)
-                .helpText()
         }
-        .onAppear { text = earlyTurnDepth.map(Self.format) ?? "" }
-    }
-
-    /// A value saved earlier that the current dive's scale cannot show.
-    private var outOfScaleWarning: String? {
-        guard let depth = earlyTurnDepth, !DepthGaugeGeometry.isValidEarlyTurn(depth, maximumDepth: maximumDepth) else { return nil }
-        return "Early Turn \(Self.format(depth)) m 超出目前量程 0–\(Int(limit)) m，未顯示；請修正或清除。"
-    }
-
-    private func apply() {
-        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        if trimmed.isEmpty {
-            error = nil
-            earlyTurnDepth = nil
-            return
-        }
-        guard let value = Double(trimmed), value.isFinite, value > 0 else {
-            error = "請輸入大於 0 的深度（公尺，可含小數）。"
-            return
-        }
-        guard DepthGaugeGeometry.isValidEarlyTurn(value, maximumDepth: maximumDepth) else {
-            error = "\(Self.format(value)) m 超出指示計量程 0–\(Int(limit)) m，請修正（未套用）。"
-            return
-        }
-        error = nil
-        earlyTurnDepth = value
-        text = Self.format(value)
-    }
-
-    static func format(_ depth: Double) -> String {
-        depth == depth.rounded() ? "\(Int(depth))" : String(format: "%.1f", depth)
     }
 }

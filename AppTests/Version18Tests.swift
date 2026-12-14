@@ -383,19 +383,23 @@ final class Version18Tests: XCTestCase {
             settings.visibility["depthGauge"] = true
             settings.opacity = 1
             settings.gaugeMirrored = mirrored
-            settings.earlyTurnDepth = 8
+            // 1.8.1: the Early Turn comes from 02 (the dive's plan) and shows from the turn:
+            // 8 m is reached at about 1.2 s, so the frame is taken at 1.5 s.
+            let plan = EarlyTurnRules.watchPlan(WatchTurnInputs(declaredText: "", earlyTurnText: "8"), samples: samples)
+            var exportSettings = DiveExportSettings(hudSettings: settings)
+            exportSettings.turnPlan = plan
             let hud = DiveVideoExporter.committedHUD {
                 DiveVideoExporter().makeHUDLayer(size: size, samples: samples, maximumDepth: 12, videoDuration: 4,
                                                  sync: try! TimelineSync(offsetSeconds: 0),
-                                                 settings: DiveExportSettings(hudSettings: settings))
+                                                 settings: exportSettings)
             }
             let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: size))
-            let exported = try XCTUnwrap(HUDOverlayRenderer(root: hud).still(at: 1.0, background: black))
-            let reading = DiveStageView.reading(samples: samples, sync: try TimelineSync(offsetSeconds: 0), videoTime: 1.0)
+            let exported = try XCTUnwrap(HUDOverlayRenderer(root: hud).still(at: 1.5, background: black))
+            let reading = DiveStageView.reading(samples: samples, sync: try TimelineSync(offsetSeconds: 0), videoTime: 1.5)
             let view = ZStack {
                 Color.black
                 DiveHUDOverlay(reading: reading, samples: samples, maximumDepth: 12, deviceName: "TEST",
-                               settings: .constant(settings), selectedItem: .constant(""), isEditing: false)
+                               settings: .constant(settings), selectedItem: .constant(""), isEditing: false, turnPlan: plan)
             }
             let shown = try XCTUnwrap(PreviewRenderer.image(view, size: size, scale: 1)?.cgImage)
             let gauge = DepthGaugeGeometry(unit: HUDMetrics.unit(for: size), maximumDepth: 12)
@@ -562,13 +566,16 @@ final class Version18Tests: XCTestCase {
         settings.visibility["depthGauge"] = true
         settings.opacity = 1
         settings.gaugeMirrored = true
-        settings.earlyTurnDepth = 10
         settings.positions["depthGauge"] = HUDPoint(x: 30, y: 55)
         settings.transforms["depthGauge"] = HUDTransform(scale: 1.3, rotation: 90)
+        // 1.8.1: the Early Turn (10 m, reached at about 1.44 s) comes from the dive's plan.
+        let plan = EarlyTurnRules.watchPlan(WatchTurnInputs(declaredText: "", earlyTurnText: "10"), samples: samples)
+        var exportSettings = DiveExportSettings(hudSettings: settings)
+        exportSettings.turnPlan = plan
         let hud = DiveVideoExporter.committedHUD {
             DiveVideoExporter().makeHUDLayer(size: size, samples: samples, maximumDepth: 12, videoDuration: 4,
                                              sync: try! TimelineSync(offsetSeconds: 0),
-                                             settings: DiveExportSettings(hudSettings: settings))
+                                             settings: exportSettings)
         }
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: size))
         let exported = try XCTUnwrap(HUDOverlayRenderer(root: hud).still(at: 2.0, background: black))
@@ -576,7 +583,7 @@ final class Version18Tests: XCTestCase {
         let view = ZStack {
             Color.black
             DiveHUDOverlay(reading: reading, samples: samples, maximumDepth: 12, deviceName: "TEST",
-                           settings: .constant(settings), selectedItem: .constant(""), isEditing: false)
+                           settings: .constant(settings), selectedItem: .constant(""), isEditing: false, turnPlan: plan)
         }
         let shown = try XCTUnwrap(PreviewRenderer.image(view, size: size, scale: 1)?.cgImage)
         let difference = PixelCompare.meanDifference(shown, exported, size: size)

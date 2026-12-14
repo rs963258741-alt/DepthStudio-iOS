@@ -226,6 +226,7 @@ final class Version18UITests: XCTestCase {
 
     // MARK: 06
 
+    /// 1.8.1: 03 keeps only the mirror (the Early Turn moved to 02, EarlyTurnUITests).
     func testGaugeMirrorAndEarlyTurnFields() {
         let app = launch()
         enter("深度潛水", in: app)
@@ -237,29 +238,13 @@ final class Version18UITests: XCTestCase {
         bringIntoView(mirror, in: app, top: 140)
         XCTAssertTrue(mirror.waitForExistence(timeout: 5), "03 shows the gauge options")
         XCTAssertEqual(mirror.value as? String, "0", "off by default")
+        XCTAssertFalse(app.textFields["gauge.earlyTurn"].exists, "no Early Turn field in 03")
+        XCTAssertFalse(app.buttons["gauge.earlyTurn.apply"].exists)
         mirror.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(mirror.value as? String, "1")
         XCTAssertTrue(value(gauge).contains("鏡像"), value(gauge))
-
-        let early = app.textFields["gauge.earlyTurn"]
-        bringIntoView(early, in: app, top: 140, bottom: 420)
-        early.tap()
-        early.typeText("30")
-        app.buttons["gauge.earlyTurn.apply"].tap()
-        let error = app.staticTexts["gauge.earlyTurn.error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 5), "beyond the 0–20 m scale is refused")
-        XCTAssertFalse(value(gauge).contains("Early Turn"), "not applied")
-
-        app.buttons["gauge.earlyTurn.clear"].tap()
-        early.tap()
-        early.typeText("8")
-        app.buttons["gauge.earlyTurn.apply"].tap()
-        XCTAssertFalse(error.exists)
-        XCTAssertTrue(value(gauge).contains("Early Turn 8 m"), value(gauge))
-        screenshot("gauge-mirror-early-turn", app)
-
-        app.buttons["gauge.earlyTurn.clear"].tap()
-        XCTAssertFalse(value(gauge).contains("Early Turn"), "cleared: the gauge as before")
+        XCTAssertFalse(value(gauge).contains("Early Turn"), "no mark from 03")
+        screenshot("gauge-mirror-only-03", app)
         bringIntoView(mirror, in: app, top: 140, bottom: 420)
         mirror.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertFalse(value(gauge).contains("鏡像"), "mirror off again")

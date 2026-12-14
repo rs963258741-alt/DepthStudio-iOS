@@ -43,6 +43,21 @@ struct ManualNodesPanel: View {
             }
             .onChange(of: depthText) { _, text in applyDepth(text) }
 
+            // 1.8.1: the declared depth (optional); the real maximum depth above stays the
+            // one used for the summary, the curve and the speeds.
+            OptionalDepthField(title: "宣告深度", text: $nodes.declaredText, identifier: "manual.declared")
+            let turn = EarlyTurnRules.manualPlan(declared: DepthEntry(nodes.declaredText), profile: profile)
+            if !turn.messages.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(turn.messages, id: \.self) { message in
+                        Text(message).font(.caption2.weight(.semibold))
+                            .foregroundStyle(turn.turnDepth != nil ? Color.yellow : DepthStudioColors.muted)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("manual.turn")
+            }
+
             VStack(spacing: 6) {
                 ForEach([DepthManualNodes.Field.start, .bottom, .surface]) { field in nodeRow(field) }
             }

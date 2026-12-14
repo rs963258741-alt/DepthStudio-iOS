@@ -22,6 +22,9 @@ struct DepthManualNodes: Equatable {
     var startTime: Double?
     var bottomTime: Double?
     var surfaceTime: Double?
+    /// 1.8.1 宣告深度 (optional, as typed): a real maximum depth less than it shows the
+    /// Early Turn at the deepest node. It never replaces the real maximum depth.
+    var declaredText = ""
 
     enum Field: String, CaseIterable, Identifiable {
         case maximumDepth, start, bottom, surface

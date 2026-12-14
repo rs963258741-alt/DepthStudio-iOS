@@ -14,6 +14,7 @@ struct DiveStageView: View {
     @Binding var selectedHUDItem: String
     let isEditing: Bool
     var hiddenIDs: Set<String> = []
+    var turnPlan: EarlyTurnPlan = .none
 
     var body: some View {
         ZStack {
@@ -27,7 +28,8 @@ struct DiveStageView: View {
                 settings: $settings,
                 selectedItem: $selectedHUDItem,
                 isEditing: isEditing,
-                hiddenIDs: hiddenIDs
+                hiddenIDs: hiddenIDs,
+                turnPlan: turnPlan
             )
         }
     }
@@ -79,6 +81,7 @@ struct DiveFloatingPreview: View {
     let deviceName: String
     let settings: HUDSettings
     var hiddenIDs: Set<String> = []
+    var turnPlan: EarlyTurnPlan = .none
 
     var body: some View {
         ZStack {
@@ -98,7 +101,8 @@ struct DiveFloatingPreview: View {
                 settings: .constant(settings),
                 selectedItem: .constant(""),
                 isEditing: false,
-                hiddenIDs: hiddenIDs
+                hiddenIDs: hiddenIDs,
+                turnPlan: turnPlan
             )
         }
     }

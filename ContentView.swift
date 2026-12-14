@@ -71,6 +71,9 @@ struct ContentView: View {
     @State private var dataSource: DepthDataSource = .watch
     @State private var confirmingManualNodes = false
     @State private var manualNodes = DepthManualNodes()
+    /// 1.8.1: 宣告深度 and Early Turn of the watch log's dive being edited (kept across the
+    /// three sync modes; another log or another dive starts empty).
+    @State private var watchTurn = WatchTurnInputs()
     @State private var summaryExpanded = false
     /// The docked preview shows while the main preview has scrolled away and the sync
     /// settings fill the screen.
@@ -113,6 +116,13 @@ struct ContentView: View {
     /// the manual nodes' worked-out dive (nil while they are incomplete or invalid).
     private var hudRecord: DiveRecord? {
         dataSource == .manual ? manualProfile.map { ManualRecordCache.shared.record(for: $0) } : diveRecord
+    }
+    /// The declared depth and Early Turn of the dive the HUD shows (1.8.1).
+    private var turnPlan: EarlyTurnPlan {
+        if dataSource == .manual {
+            return EarlyTurnRules.manualPlan(declared: DepthEntry(manualNodes.declaredText), profile: manualProfile)
+        }
+        return EarlyTurnRules.watchPlan(watchTurn, samples: diveRecord?.samples ?? [])
     }
     /// Fields without a source: the manual nodes have no water temperature.
     private var hiddenHUDIDs: Set<String> { dataSource == .manual ? ["tempValue"] : [] }
@@ -186,7 +196,8 @@ struct ContentView: View {
                         maximumDepth: maximumDepth,
                         deviceName: deviceName,
                         settings: hudSettings,
-                        hiddenIDs: hiddenHUDIDs
+                        hiddenIDs: hiddenHUDIDs,
+                        turnPlan: turnPlan
                     )
                 }
                 .padding(.top, 6)
@@ -208,7 +219,8 @@ struct ContentView: View {
                         maximumDepth: maximumDepth,
                         deviceName: deviceName,
                         settings: hudSettings,
-                        hiddenIDs: hiddenHUDIDs
+                        hiddenIDs: hiddenHUDIDs,
+                        turnPlan: turnPlan
                     )
                 }
                 .transition(.opacity)
@@ -268,6 +280,7 @@ struct ContentView: View {
                 selectedDiveNumber = dive.number
                 diveRecord = dive.record
                 syncState.reset()
+                watchTurn = WatchTurnInputs()
                 diveLogFileName = "uitest-session.fit"
                 diveLogFormat = "Garmin FIT"
             }
@@ -362,7 +375,8 @@ struct ContentView: View {
                     settings: $hudSettings,
                     selectedHUDItem: $selectedHUDItem,
                     isEditing: isEditingLayout,
-                    hiddenIDs: hiddenHUDIDs
+                    hiddenIDs: hiddenHUDIDs,
+                    turnPlan: turnPlan
                 )
                 .aspectRatio(stageRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
@@ -397,7 +411,8 @@ struct ContentView: View {
                                 settings: $hudSettings,
                                 selectedItem: $selectedHUDItem,
                                 isEditing: isEditingLayout,
-                                hiddenIDs: hiddenHUDIDs
+                                hiddenIDs: hiddenHUDIDs,
+                                turnPlan: turnPlan
                             )
                         }
                     }
@@ -475,8 +490,7 @@ struct ContentView: View {
 
                 if selectedHUDItem == "depthGauge" {
                     Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-                    DepthGaugeOptionsEditor(mirrored: $hudSettings.gaugeMirrored, earlyTurnDepth: $hudSettings.earlyTurnDepth,
-                                            maximumDepth: gaugeMaximumDepth)
+                    DepthGaugeOptionsEditor(mirrored: $hudSettings.gaugeMirrored)
                 }
 
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
@@ -609,6 +623,7 @@ struct ContentView: View {
                     .tint(DepthStudioColors.cyan)
                     .accessibilityIdentifier("summary.toggle")
                 }
+                if diveRecord != nil { WatchEarlyTurnFields(inputs: $watchTurn, plan: turnPlan) }
                 DiveSyncPanel(state: $syncState, landmarks: landmarks, samples: diveRecord?.samples ?? [],
                               playback: playback, videoURL: videoURL)
             }
@@ -684,8 +699,10 @@ struct ContentView: View {
         guard number != selectedDiveNumber, let dive = sessionDives.first(where: { $0.number == number }) else { return }
         selectedDiveNumber = number
         diveRecord = dive.record
-        // The sync of the previous dive does not apply to this one.
+        // The sync of the previous dive does not apply to this one, nor its declared depth
+        // and Early Turn (1.8.1).
         syncState.reset()
+        watchTurn = WatchTurnInputs()
         statusMessage = "已切換到第 \(dive.number) 潛（最大 \(String(format: "%.1f", dive.maximumDepth)) m）。請重新設定時間同步。"
     }
 
@@ -968,8 +985,9 @@ struct ContentView: View {
                         diveRecord = dive.record
                         statusMessage = "\(format) 匯入成功：這個紀錄含 \(dives.count) 次潛水，已顯示最深的第 \(dive.number) 潛（\(String(format: "%.1f", dive.maximumDepth)) m）；可在 02 選擇其他潛水。"
                     }
-                    // The previous log's sync does not apply to this one.
+                    // The previous log's sync, declared depth and Early Turn do not apply to this one.
                     syncState.reset()
+                    watchTurn = WatchTurnInputs()
                     diveLogFileName = selectedURL.lastPathComponent
                     diveLogFormat = format
                     isImportingDiveLog = false
@@ -1032,6 +1050,7 @@ struct ContentView: View {
         sessionDives = []
         diveRecord = Self.demoDiveRecord
         syncState.reset()
+        watchTurn = WatchTurnInputs()
         diveLogFileName = "V8.18 示範資料"
         diveLogFormat = "示範潛水紀錄"
         statusMessage = "已載入 ATMOS Mission2 示範紀錄：37 個 waypoint，最大深度 11.9 m。"
@@ -1054,7 +1073,8 @@ struct ContentView: View {
         statusMessage = "開始輸出，請保持 App 在前景並避免中途關閉。"
         var exported = hudSettings
         for id in hiddenHUDIDs { exported.visibility[id] = false }
-        let settings = DiveExportSettings(hudSettings: exported, deviceName: record.computerModel ?? "DEPTH STUDIO")
+        var settings = DiveExportSettings(hudSettings: exported, deviceName: record.computerModel ?? "DEPTH STUDIO")
+        settings.turnPlan = turnPlan
         DiveVideoExporter().export(videoURL: videoURL, samples: record.samples, maximumDepth: maximumDepth, sync: sync,
                                    settings: settings, aspect: outputAspect, outputURL: destination,
                                    progress: { value in

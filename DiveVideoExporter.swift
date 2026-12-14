@@ -7,6 +7,8 @@ struct DiveExportSettings {
     var hudSettings: HUDSettings
     var deviceName: String
     var outputFileType: AVFileType = .mp4
+    /// 1.8.1: the dive's declared depth and Early Turn (the same plan as the preview).
+    var turnPlan: EarlyTurnPlan = .none
 
     init(hudSettings: HUDSettings = HUDSettings(), deviceName: String = "DEPTH STUDIO") {
         self.hudSettings = hudSettings
@@ -319,10 +321,16 @@ final class DiveVideoExporter {
                                           samples: samples, maximumDepth: maximum, unit: unit,
                                           videoDuration: videoDuration, sync: sync, interpolator: interpolator, style: style)
             case "depthGauge":
+                let plan = settings.turnPlan
                 let geometry = DepthGaugeGeometry(unit: unit, maximumDepth: maximum, mirrored: hudSettings.gaugeMirrored,
-                                                  earlyTurnDepth: hudSettings.earlyTurnDepth)
+                                                  earlyTurnDepth: plan.turnDepth, declaredDepth: plan.declaredDepth)
+                // The mark shows from the turn's video time (the log time through the same sync
+                // as the live values) to the end of the dive.
+                let turnStart = plan.turnDepth == nil ? nil
+                    : plan.turnLogTime.map { max(diveStart, videoTime(forWatchTime: $0, sync: sync) - 1e-6) }
                 layer = DepthGaugeLayerBuilder(geometry: geometry, style: style)
-                    .makeLayer(liveTimes: liveTimes, diveStart: diveStart, diveEnd: diveEnd, videoDuration: videoDuration) { time in
+                    .makeLayer(liveTimes: liveTimes, diveStart: diveStart, diveEnd: diveEnd, videoDuration: videoDuration,
+                               earlyTurnStart: turnStart) { time in
                         reading(at: time)?.depthMeters
                     }
             default:

@@ -80,7 +80,9 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
     var styles: [String: HUDItemStyle]
     /// 1.8: the depth gauge drawn mirrored left-right (scale on the left, badges on the right).
     var gaugeMirrored: Bool
-    /// 1.8: optional Early Turn depth (m) marked in yellow on the depth gauge; nil = no mark.
+    /// 1.8 kept the Early Turn depth with the HUD's look. 1.8.1 moved it to 02 (it belongs to
+    /// a dive); an old saved value is still read but, since it cannot be tied to a dive, it is
+    /// never applied (cleared by `mergingDefaults`).
     var earlyTurnDepth: Double?
 
     init() {
@@ -171,7 +173,7 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         if !Self.diveTypes.contains(result.divingType) { result.divingType = "CWTB" }
         if HUDCountryOption.assetName(for: result.country) == nil { result.country = "chinesetaipei" }
         result.styles = result.styles.mapValues(\.sanitized).filter { !$0.value.isDefault }
-        if let depth = result.earlyTurnDepth, !(depth.isFinite && depth > 0) { result.earlyTurnDepth = nil }
+        result.earlyTurnDepth = nil
         return result
     }
 
