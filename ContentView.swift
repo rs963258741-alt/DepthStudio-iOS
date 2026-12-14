@@ -74,6 +74,8 @@ struct ContentView: View {
     @State private var keyboardShown = false
     @State private var outputAspect: OutputAspect = .original
     @State private var showingFloatingPreview = false
+    /// 1.8: the floating preview's size and place, kept while this screen is open.
+    @State private var floatingPlacement = FloatingPreviewPlacement()
     /// Preset slot (1 or 2) waiting for 「設為預設」 confirmation.
     @State private var confirmingPresetSlot: Int?
     @State private var savedPresetSlots = HUDSettings.savedPresetSlots()
@@ -99,6 +101,8 @@ struct ContentView: View {
     private var canExport: Bool { videoURL != nil && (diveRecord?.samples.count ?? 0) >= 2 && !isExporting }
     private var maximumDepth: Double { diveRecord?.maximumDepthMeters ?? diveRecord?.samples.map(\.depthMeters).max() ?? 10 }
     private var deviceName: String { diveRecord?.computerModel ?? "DEPTH STUDIO" }
+    /// The gauge's scale covers the deepest sample (like the stage and the export).
+    private var gaugeMaximumDepth: Double { max(maximumDepth, diveRecord?.samples.map(\.depthMeters).max() ?? 0) }
     /// Width ÷ height of the preview stage and of the export.
     private var stageRatio: CGFloat {
         playback.hasVideo ? outputAspect.ratio(source: playback.videoAspect) : 9.0 / 16.0
@@ -170,9 +174,10 @@ struct ContentView: View {
         // While typing (e.g. the offset), the keyboard and the dock would leave little room.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
-        .overlay(alignment: .topTrailing) {
+        .overlay {
             if showingFloatingPreview {
-                FloatingPreviewPanel(aspect: stageRatio, onClose: { showingFloatingPreview = false }) {
+                FloatingPreviewPanel(aspect: stageRatio, playback: playback, placement: $floatingPlacement,
+                                     onClose: { showingFloatingPreview = false }) {
                     DiveFloatingPreview(
                         playback: playback,
                         samples: diveRecord?.samples ?? [],
@@ -183,8 +188,6 @@ struct ContentView: View {
                         settings: hudSettings
                     )
                 }
-                .padding(.top, 8)
-                .padding(.trailing, 12)
                 .transition(.opacity)
             }
         }
@@ -443,6 +446,12 @@ struct ContentView: View {
                     }
                 }
                 .buttonStyle(.bordered).tint(DepthStudioColors.muted)
+
+                if selectedHUDItem == "depthGauge" {
+                    Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+                    DepthGaugeOptionsEditor(mirrored: $hudSettings.gaugeMirrored, earlyTurnDepth: $hudSettings.earlyTurnDepth,
+                                            maximumDepth: gaugeMaximumDepth)
+                }
 
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
                 HUDStyleEditor(itemTitle: HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "",

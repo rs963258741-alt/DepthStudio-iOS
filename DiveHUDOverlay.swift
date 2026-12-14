@@ -81,7 +81,8 @@ struct DiveHUDOverlay: View {
                         radius: HUDChartColors.glowRadius * HUDMetrics.point(unit: unit))
                 .hudDropShadow(style, point: HUDMetrics.point(unit: unit))
         case "depthGauge":
-            DepthGaugeView(geometry: DepthGaugeGeometry(unit: unit, maximumDepth: gaugeMaximum),
+            DepthGaugeView(geometry: DepthGaugeGeometry(unit: unit, maximumDepth: gaugeMaximum, mirrored: settings.gaugeMirrored,
+                                                        earlyTurnDepth: settings.earlyTurnDepth),
                            depth: reading?.depthMeters, style: style)
         default:
             if let spec = DiveVideoExporter.textSpec(for: id, maximumDepth: maximumDepth, deviceName: deviceName) {
@@ -102,8 +103,12 @@ struct DiveHUDOverlay: View {
     /// What a field shows, for VoiceOver and the UI tests ("12.3 M", "00:41", the gauge's depth).
     private func accessibilityText(_ id: String) -> String {
         if id == "depthGauge" {
-            let geometry = DepthGaugeGeometry(unit: 1, maximumDepth: gaugeMaximum)
-            return reading.map { "\(geometry.badgeText($0.depthMeters)) / \(geometry.maximumText)" } ?? geometry.maximumText
+            let geometry = DepthGaugeGeometry(unit: 1, maximumDepth: gaugeMaximum, mirrored: settings.gaugeMirrored,
+                                              earlyTurnDepth: settings.earlyTurnDepth)
+            let base = reading.map { "\(geometry.badgeText($0.depthMeters)) / \(geometry.maximumText)" } ?? geometry.maximumText
+            // 1.8: the mirror and the Early Turn mark are part of what the field shows.
+            return base + (geometry.mirrored ? "｜鏡像" : "")
+                + (geometry.earlyTurn.map { "｜Early Turn \(DepthGaugeGeometry.earlyTurnText($0))" } ?? "")
         }
         guard let spec = DiveVideoExporter.textSpec(for: id, maximumDepth: maximumDepth, deviceName: deviceName) else { return "" }
         let text = reading.flatMap { spec.live?($0) } ?? previewText(id, spec: spec)
