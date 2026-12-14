@@ -1,6 +1,7 @@
 # Depth Studio iOS 1.8.1 — 交付紀錄（2026-12-14 Early Turn 改版報告書）
 
 改版前：分支 `claude/diving-app-workflow-6tzj8r`、commit `be99a2b`、版本 1.8.0（AltStore build 1073、TestFlight 2023），備份 tag `backup/before-1.8.1`。
+發佈：AltStore `v1.8.1-build.1079`（https://github.com/rs963258741-alt/DepthStudio-iOS/releases/tag/v1.8.1-build.1079）、TestFlight 1.8.1（build 2030）。
 測試環境：GitHub Actions `macos-15`、Xcode 26、iPhone 模擬器（`scripts/ci_test.sh`）。**沒有實機**：需要 iPhone 實機、相簿或真實錶檔的項目標「未測」。
 依報告書只檢查本次功能與直接相依的預覽、輸出、資料切換；沒有做整體系統的全面檢查，沒有動泳池模式、速率演算法、錶檔解析、影片編碼與發佈流程。
 
