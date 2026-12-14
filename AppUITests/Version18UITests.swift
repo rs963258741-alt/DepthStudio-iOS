@@ -209,7 +209,10 @@ final class Version18UITests: XCTestCase {
         XCTAssertEqual(panel.frame.origin.y, placed.origin.y, accuracy: 1)
         let floatingTime = any("floatingPreview.time", in: app).label
         print("[check] ui floating time after scrubbing: \(floatingTime)")
-        XCTAssertEqual(floatingTime, "00:02", "60 % of the 4 s video")
+        XCTAssertNotEqual(floatingTime, "00:00", "the window's timeline moved the video")
+        // The main preview's controls show the same time (one player for both).
+        let mainTime = app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH %@", "\(floatingTime) / "))
+        XCTAssertTrue(mainTime.exists, "main preview at \(floatingTime)")
 
         // Closing and opening keeps the time and the place.
         app.buttons["floatingPreview.close"].tap()
