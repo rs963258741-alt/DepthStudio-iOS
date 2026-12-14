@@ -18,6 +18,12 @@ struct DepthGaugeGeometry {
 
     let unit: CGFloat
     let maximumDepth: Double
+    /// 1.8 「左右鏡像」: everything swapped left-right around the gauge's own centre (scale
+    /// and labels on the left, badges on the right); texts still read normally and depth
+    /// still goes down.
+    var mirrored = false
+    /// 1.8 Early Turn depth (m), drawn as a yellow mark when it is valid for the scale.
+    var earlyTurnDepth: Double? = nil
 
     /// Output points per design unit.
     var factor: CGFloat { unit * Self.heightFraction / Self.designHeight }
@@ -25,29 +31,39 @@ struct DepthGaugeGeometry {
 
     var size: CGSize { CGSize(width: d(Self.designWidth), height: d(Self.designHeight)) }
 
+    /// x in the (possibly mirrored) gauge for an x of the normal layout.
+    func mx(_ x: CGFloat) -> CGFloat { mirrored ? size.width - x : x }
+    func mrect(_ rect: CGRect) -> CGRect {
+        mirrored ? CGRect(x: size.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height) : rect
+    }
+
     // Panel and title
-    var panel: CGRect { CGRect(x: d(52), y: d(1), width: d(100), height: d(398)) }
+    var panel: CGRect { mrect(CGRect(x: d(52), y: d(1), width: d(100), height: d(398))) }
     var panelCorner: CGFloat { d(14) }
     var panelBorderWidth: CGFloat { d(1.5) }
-    var titleX: CGFloat { d(64) }
+    /// Where the title starts (or, mirrored, ends: the title is then right-aligned).
+    var titleX: CGFloat { mx(d(64)) }
     var titleCenterY: CGFloat { d(18) }
     var titleFontSize: CGFloat { d(10) }
     var titleTracking: CGFloat { d(1.3) }
 
     // Bar and scale
-    var bar: CGRect { CGRect(x: d(64), y: d(34), width: d(18), height: d(348)) }
+    var bar: CGRect { mrect(CGRect(x: d(64), y: d(34), width: d(18), height: d(348))) }
     var barCorner: CGFloat { bar.width / 2 }
     var barBorderWidth: CGFloat { d(1) }
     var scaleTop: CGFloat { d(44) }
     var scaleBottom: CGFloat { d(372) }
-    var tickStart: CGFloat { d(87) }
-    var majorTickEnd: CGFloat { d(99) }
-    var minorTickEnd: CGFloat { d(94) }
+    var tickStart: CGFloat { mx(d(87)) }
+    var majorTickEnd: CGFloat { mx(d(99)) }
+    var minorTickEnd: CGFloat { mx(d(94)) }
     var majorTickWidth: CGFloat { d(1.6) }
     var minorTickWidth: CGFloat { d(1) }
-    var labelX: CGFloat { d(104) }
+    /// Where the scale labels start (or, mirrored, end: they are then right-aligned).
+    var labelX: CGFloat { mx(d(104)) }
     var labelWidth: CGFloat { d(46) }
     var labelFontSize: CGFloat { d(23) }
+    /// The label box's left edge (the box is labelWidth wide).
+    var labelBoxX: CGFloat { mirrored ? labelX - labelWidth : labelX }
 
     // Badges (current depth and maximum depth)
     var badgeHeight: CGFloat { d(30) }
@@ -56,10 +72,10 @@ struct DepthGaugeGeometry {
     var badgeCorner: CGFloat { d(6) }
     var badgeStrokeWidth: CGFloat { d(1.5) }
     var badgeFontSize: CGFloat { d(22) }
-    /// x of the badge's point, just over the bar's left edge.
-    var badgeTipX: CGFloat { bar.minX + d(3) }
+    /// x of the badge's point, just over the bar's edge (left edge; mirrored, right edge).
+    var badgeTipX: CGFloat { mirrored ? bar.maxX - d(3) : bar.minX + d(3) }
     var badgeWidth: CGFloat { badgeBodyWidth + badgeTipLength }
-    var badgeCenterX: CGFloat { badgeTipX - badgeWidth / 2 }
+    var badgeCenterX: CGFloat { mirrored ? badgeTipX + badgeWidth / 2 : badgeTipX - badgeWidth / 2 }
 
     var scale: (limit: Double, step: Double) { Self.scale(for: maximumDepth) }
 
@@ -98,8 +114,14 @@ struct DepthGaugeGeometry {
     var maximumText: String { badgeText(maximumDepth) }
 
     /// Badge outline in its own box (0…badgeWidth × 0…badgeHeight): a rounded body with a
-    /// point on the right.
+    /// point towards the bar (on the right; mirrored, on the left).
     var badgeLocalPath: CGPath {
+        guard mirrored else { return unmirroredBadgePath }
+        var flip = CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: badgeWidth, ty: 0)
+        return unmirroredBadgePath.copy(using: &flip) ?? unmirroredBadgePath
+    }
+
+    private var unmirroredBadgePath: CGPath {
         let h = badgeHeight, body = badgeBodyWidth, r = min(badgeCorner, h / 2)
         let path = CGMutablePath()
         path.move(to: CGPoint(x: r, y: 0))
@@ -116,11 +138,74 @@ struct DepthGaugeGeometry {
 
     /// The badge's box in gauge coordinates, centred on `centerY`.
     func badgeFrame(centerY: CGFloat) -> CGRect {
-        CGRect(x: badgeTipX - badgeWidth, y: centerY - badgeHeight / 2, width: badgeWidth, height: badgeHeight)
+        CGRect(x: badgeCenterX - badgeWidth / 2, y: centerY - badgeHeight / 2, width: badgeWidth, height: badgeHeight)
     }
 
-    /// Centre of the badge's text in the badge's own box.
-    var badgeTextCenter: CGPoint { CGPoint(x: badgeBodyWidth / 2 + d(1), y: badgeHeight / 2) }
+    /// Centre of the badge's text in the badge's own box (on its body, not its point).
+    var badgeTextCenter: CGPoint {
+        let x = badgeBodyWidth / 2 + d(1)
+        return CGPoint(x: mirrored ? badgeWidth - x : x, y: badgeHeight / 2)
+    }
+
+    // MARK: Early Turn (1.8)
+
+    /// An Early Turn depth the gauge can show: a finite depth above 0 and within the scale.
+    /// Anything else is not drawn (and the editor asks for a correction); it is never moved.
+    static func isValidEarlyTurn(_ depth: Double, maximumDepth: Double) -> Bool {
+        depth.isFinite && depth > 0 && depth <= scale(for: maximumDepth).limit + 1e-9
+    }
+
+    /// The depth of the Early Turn mark, if one is set and valid for this scale.
+    var earlyTurn: Double? {
+        guard let depth = earlyTurnDepth, Self.isValidEarlyTurn(depth, maximumDepth: maximumDepth) else { return nil }
+        return depth
+    }
+
+    static func earlyTurnText(_ depth: Double) -> String {
+        let rounded = (depth * 10).rounded() / 10
+        return rounded == rounded.rounded() ? "\(Int(rounded)) m" : String(format: "%.1f m", rounded)
+    }
+
+    /// The yellow line across the bar at the Early Turn depth.
+    func earlyTurnLine(depth: Double) -> (CGPoint, CGPoint) {
+        let lineY = self.y(forDepth: depth)
+        let inner = mirrored ? bar.maxX + d(4) : bar.minX - d(4)
+        return (CGPoint(x: inner, y: lineY), CGPoint(x: majorTickEnd, y: lineY))
+    }
+
+    /// From the tag's point to the bar at the depth (only drawn when the tag was moved).
+    func earlyTurnLeader(depth: Double) -> (CGPoint, CGPoint)? {
+        let tagY = earlyTurnTagCenterY(depth: depth)
+        let depthY = self.y(forDepth: depth)
+        guard abs(tagY - depthY) > 0.5 else { return nil }
+        let edge = mirrored ? bar.maxX : bar.minX
+        return (CGPoint(x: badgeTipX, y: tagY), CGPoint(x: edge, y: depthY))
+    }
+
+    /// Centres of the tag's two text lines (「Early Turn」 and the depth) in gauge coordinates.
+    func earlyTurnTextCenters(depth: Double) -> (title: CGPoint, depth: CGPoint) {
+        let frame = badgeFrame(centerY: earlyTurnTagCenterY(depth: depth))
+        let x = frame.minX + badgeTextCenter.x
+        return (CGPoint(x: x, y: frame.midY - d(6.5)), CGPoint(x: x, y: frame.midY + d(6.5)))
+    }
+
+    /// Centre y of the Early Turn tag: at its depth, or moved clear of the maximum-depth badge
+    /// (above it, or below when there is no room) so that reading stays visible; the tag then
+    /// keeps a leader to its depth.
+    func earlyTurnTagCenterY(depth: Double) -> CGFloat {
+        let target = y(forDepth: depth)
+        let maximumY = y(forDepth: maximumDepth)
+        let clearance = badgeHeight + d(4)
+        var center = target
+        if abs(target - maximumY) < clearance {
+            let above = maximumY - clearance
+            center = above - badgeHeight / 2 >= 0 ? above : maximumY + clearance
+        }
+        return min(size.height - badgeHeight / 2, max(badgeHeight / 2, center))
+    }
+
+    var earlyTurnTitleFontSize: CGFloat { d(11) }
+    var earlyTurnDepthFontSize: CGFloat { d(16) }
 
     // Fonts (the same font objects for the preview and the export)
 
@@ -160,6 +245,10 @@ enum DepthGaugeColors {
     static let maximumFill = HUDColor(red: 0.97, green: 0.98, blue: 1.0)
     static let maximumStroke = HUDColor(red: 0.45, green: 0.58, blue: 0.72)
     static let badgeText = HUDColor(red: 0.02, green: 0.09, blue: 0.18)
+    /// Early Turn mark: yellow with dark text and outline.
+    static let earlyTurnFill = HUDColor(red: 1.0, green: 0.82, blue: 0.10)
+    static let earlyTurnStroke = HUDColor(red: 0.30, green: 0.22, blue: 0.0)
+    static let earlyTurnText = HUDColor(red: 0.10, green: 0.07, blue: 0.0)
 }
 
 // MARK: - Preview
@@ -182,7 +271,7 @@ struct DepthGaugeView: View {
             context.draw(Text("METERS").font(Font(titleFont as CTFont)).tracking(g.titleTracking)
                             .foregroundColor(style.text(DepthGaugeColors.title).swiftUI),
                          at: CGPoint(x: g.titleX, y: g.titleCenterY + DepthGaugeGeometry.capCenterShift(titleFont)),
-                         anchor: .leading)
+                         anchor: g.mirrored ? .trailing : .leading)
 
             let bar = Path(roundedRect: g.bar, cornerRadius: g.barCorner)
             let gradient = Gradient(stops: DepthGaugeColors.barStops.map {
@@ -211,9 +300,10 @@ struct DepthGaugeView: View {
             for depth in g.majorDepths {
                 context.draw(Text(DepthGaugeGeometry.depthLabel(depth)).font(Font(labelFont as CTFont))
                                 .foregroundColor(style.text(DepthGaugeColors.label).swiftUI),
-                             at: CGPoint(x: g.labelX, y: g.y(forDepth: depth) + labelShift), anchor: .leading)
+                             at: CGPoint(x: g.labelX, y: g.y(forDepth: depth) + labelShift), anchor: g.mirrored ? .trailing : .leading)
             }
 
+            if let turn = g.earlyTurn { drawEarlyTurn(in: context, depth: turn) }
             drawBadge(in: context, text: g.maximumText, centerY: g.y(forDepth: g.maximumDepth),
                       fill: DepthGaugeColors.maximumFill, stroke: DepthGaugeColors.maximumStroke)
             if let depth {
@@ -223,6 +313,33 @@ struct DepthGaugeView: View {
         }
         .frame(width: g.size.width, height: g.size.height)
         .hudDropShadow(style, point: HUDMetrics.point(unit: g.unit))
+    }
+
+    /// The yellow Early Turn mark: a line across the bar and a tag pointing at it.
+    private func drawEarlyTurn(in context: GraphicsContext, depth: Double) {
+        let g = geometry
+        let yellow = style.accent(DepthGaugeColors.earlyTurnFill).swiftUI
+        let (a, b) = g.earlyTurnLine(depth: depth)
+        var line = Path()
+        line.move(to: a); line.addLine(to: b)
+        if let leader = g.earlyTurnLeader(depth: depth) { line.move(to: leader.0); line.addLine(to: leader.1) }
+        context.stroke(line, with: .color(yellow), lineWidth: g.d(2))
+
+        let frame = g.badgeFrame(centerY: g.earlyTurnTagCenterY(depth: depth))
+        var local = context
+        local.translateBy(x: frame.minX, y: frame.minY)
+        let path = Path(g.badgeLocalPath)
+        local.fill(path, with: .color(yellow))
+        local.stroke(path, with: .color(style.accent(DepthGaugeColors.earlyTurnStroke).swiftUI), lineWidth: g.badgeStrokeWidth)
+
+        let centers = g.earlyTurnTextCenters(depth: depth)
+        let titleFont = DepthGaugeGeometry.numberFont(size: g.earlyTurnTitleFontSize)
+        let depthFont = DepthGaugeGeometry.numberFont(size: g.earlyTurnDepthFontSize)
+        let ink = style.accent(DepthGaugeColors.earlyTurnText).swiftUI
+        context.draw(Text("Early Turn").font(Font(titleFont as CTFont)).foregroundColor(ink),
+                     at: CGPoint(x: centers.title.x, y: centers.title.y + DepthGaugeGeometry.capCenterShift(titleFont)), anchor: .center)
+        context.draw(Text(DepthGaugeGeometry.earlyTurnText(depth)).font(Font(depthFont as CTFont)).foregroundColor(ink),
+                     at: CGPoint(x: centers.depth.x, y: centers.depth.y + DepthGaugeGeometry.capCenterShift(depthFont)), anchor: .center)
     }
 
     private func drawBadge(in context: GraphicsContext, text: String, centerY: CGFloat, fill: HUDColor, stroke: HUDColor) {
@@ -264,8 +381,10 @@ struct DepthGaugeLayerBuilder {
         content.addSublayer(panel)
 
         content.addSublayer(text("METERS", font: DepthGaugeGeometry.titleFont(size: g.titleFontSize),
-                                 x: g.titleX, width: g.panel.maxX - g.titleX, centerY: g.titleCenterY,
-                                 color: style.text(DepthGaugeColors.title), tracking: g.titleTracking, alignment: .left))
+                                 x: g.mirrored ? g.panel.minX : g.titleX,
+                                 width: g.mirrored ? g.titleX - g.panel.minX : g.panel.maxX - g.titleX,
+                                 centerY: g.titleCenterY, color: style.text(DepthGaugeColors.title), tracking: g.titleTracking,
+                                 alignment: g.mirrored ? .right : .left))
 
         let bar = CALayer()
         bar.contentsScale = 1
@@ -292,8 +411,32 @@ struct DepthGaugeLayerBuilder {
 
         let labelFont = DepthGaugeGeometry.numberFont(size: g.labelFontSize)
         for depth in g.majorDepths {
-            content.addSublayer(text(DepthGaugeGeometry.depthLabel(depth), font: labelFont, x: g.labelX, width: g.labelWidth,
-                                     centerY: g.y(forDepth: depth), color: style.text(DepthGaugeColors.label), alignment: .left))
+            content.addSublayer(text(DepthGaugeGeometry.depthLabel(depth), font: labelFont, x: g.labelBoxX, width: g.labelWidth,
+                                     centerY: g.y(forDepth: depth), color: style.text(DepthGaugeColors.label),
+                                     alignment: g.mirrored ? .right : .left))
+        }
+
+        // Early Turn mark (under the badges, like the preview).
+        if let turn = g.earlyTurn {
+            let yellow = style.accent(DepthGaugeColors.earlyTurnFill)
+            let lines = CGMutablePath()
+            let (a, b) = g.earlyTurnLine(depth: turn)
+            lines.move(to: a); lines.addLine(to: b)
+            if let leader = g.earlyTurnLeader(depth: turn) { lines.move(to: leader.0); lines.addLine(to: leader.1) }
+            content.addSublayer(shape(lines, fill: nil, stroke: yellow, lineWidth: g.d(2)))
+            let tag = CALayer()
+            tag.contentsScale = 1
+            tag.frame = g.badgeFrame(centerY: g.earlyTurnTagCenterY(depth: turn))
+            tag.addSublayer(shape(g.badgeLocalPath, fill: yellow, stroke: style.accent(DepthGaugeColors.earlyTurnStroke),
+                                  lineWidth: g.badgeStrokeWidth))
+            content.addSublayer(tag)
+            let centers = g.earlyTurnTextCenters(depth: turn)
+            let ink = style.accent(DepthGaugeColors.earlyTurnText)
+            for (string, size, center) in [("Early Turn", g.earlyTurnTitleFontSize, centers.title),
+                                           (DepthGaugeGeometry.earlyTurnText(turn), g.earlyTurnDepthFontSize, centers.depth)] {
+                content.addSublayer(text(string, font: DepthGaugeGeometry.numberFont(size: size), x: center.x - g.badgeWidth / 2,
+                                         width: g.badgeWidth, centerY: center.y, color: ink, alignment: .center))
+            }
         }
 
         let maximum = badge(text: g.maximumText, fill: DepthGaugeColors.maximumFill, stroke: DepthGaugeColors.maximumStroke)
@@ -394,5 +537,92 @@ struct DepthGaugeLayerBuilder {
             cg.drawLinearGradient(gradient, start: CGPoint(x: size.width / 2, y: 0),
                                   end: CGPoint(x: size.width / 2, y: size.height), options: [])
         }.cgImage
+    }
+}
+
+// MARK: - Options (03 / HUD 外觀與自由排版, when the gauge is selected)
+
+/// 「左右鏡像」 and 「Early Turn 深度（m）」 of the depth gauge (1.8). An Early Turn value that
+/// is not a positive depth within the gauge's scale is not applied; the field says why.
+struct DepthGaugeOptionsEditor: View {
+    @Binding var mirrored: Bool
+    @Binding var earlyTurnDepth: Double?
+    /// The gauge's maximum depth (its scale follows it).
+    let maximumDepth: Double
+
+    @State private var text = ""
+    @State private var error: String?
+
+    private var limit: Double { DepthGaugeGeometry.scale(for: maximumDepth).limit }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $mirrored) {
+                Label("左右鏡像", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(DepthStudioColors.cyan)
+            .accessibilityIdentifier("gauge.mirror")
+
+            HStack(spacing: 8) {
+                Text("Early Turn 深度（m）").font(.caption.weight(.semibold))
+                TextField("選填", text: $text)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 90)
+                    .onSubmit(apply)
+                    .accessibilityIdentifier("gauge.earlyTurn")
+                Button("套用", action: apply)
+                    .buttonStyle(.bordered).tint(DepthStudioColors.cyan)
+                    .accessibilityIdentifier("gauge.earlyTurn.apply")
+                Button("清除") {
+                    text = ""
+                    error = nil
+                    earlyTurnDepth = nil
+                }
+                .buttonStyle(.bordered).tint(DepthStudioColors.muted)
+                .accessibilityIdentifier("gauge.earlyTurn.clear")
+            }
+            if let message = error ?? outOfScaleWarning {
+                Text(message)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.orange)
+                    .accessibilityIdentifier("gauge.earlyTurn.error")
+            }
+            Text("在指示計對應深度畫上黃色「Early Turn」標記，只作註記，不改變深度、曲線或速率；空白即不顯示。")
+                .font(.caption2).foregroundStyle(.secondary)
+                .helpText()
+        }
+        .onAppear { text = earlyTurnDepth.map(Self.format) ?? "" }
+    }
+
+    /// A value saved earlier that the current dive's scale cannot show.
+    private var outOfScaleWarning: String? {
+        guard let depth = earlyTurnDepth, !DepthGaugeGeometry.isValidEarlyTurn(depth, maximumDepth: maximumDepth) else { return nil }
+        return "Early Turn \(Self.format(depth)) m 超出目前量程 0–\(Int(limit)) m，未顯示；請修正或清除。"
+    }
+
+    private func apply() {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        if trimmed.isEmpty {
+            error = nil
+            earlyTurnDepth = nil
+            return
+        }
+        guard let value = Double(trimmed), value.isFinite, value > 0 else {
+            error = "請輸入大於 0 的深度（公尺，可含小數）。"
+            return
+        }
+        guard DepthGaugeGeometry.isValidEarlyTurn(value, maximumDepth: maximumDepth) else {
+            error = "\(Self.format(value)) m 超出指示計量程 0–\(Int(limit)) m，請修正（未套用）。"
+            return
+        }
+        error = nil
+        earlyTurnDepth = value
+        text = Self.format(value)
+    }
+
+    static func format(_ depth: Double) -> String {
+        depth == depth.rounded() ? "\(Int(depth))" : String(format: "%.1f", depth)
     }
 }

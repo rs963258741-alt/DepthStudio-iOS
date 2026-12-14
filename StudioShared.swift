@@ -427,42 +427,202 @@ struct OutputAspectPicker: View {
     }
 }
 
+/// 「預覽影像」 sizes (1.8): small is the size of 1.7, medium and large are 1.35 and 1.70 times
+/// as wide (the same shape). When the screen cannot hold the large one, medium and large are
+/// made smaller (and on a very small screen all three), so they stay three different sizes.
+enum FloatingPreviewSize: Int, CaseIterable, Identifiable {
+    case small, medium, large
+
+    var id: Int { rawValue }
+    var factor: CGFloat { [1.0, 1.35, 1.70][rawValue] }
+    var title: String { ["小", "中", "大"][rawValue] }
+    var identifier: String { ["small", "medium", "large"][rawValue] }
+}
+
+/// The floating preview's size and place on the screen (kept while the screen is open, also
+/// when it is closed and opened again). Only the editing screen uses it; the export does not.
+struct FloatingPreviewPlacement: Equatable {
+    var size: FloatingPreviewSize = .small
+    /// Top-left corner in the screen area; nil = the top-right corner.
+    var origin: CGPoint?
+}
+
 /// Semi-transparent floating preview shown while adjusting settings further down the page.
 /// Its content is the live video with the HUD drawn at the same proportions as the stage
 /// and the export, so every change shows immediately.
+///
+/// 1.8: three sizes (小／中／大); dragging the video or the top bar moves the window, which
+/// stays where it is let go and is kept inside the screen (also after a size change or a
+/// rotation); its own timeline and play button drive the same player as the main preview,
+/// so the stage, the window and the HUD always show the same time. The HUD in the window
+/// cannot be selected, moved, scaled or rotated (edit it in 「影像與 HUD 預覽」).
 struct FloatingPreviewPanel<Content: View>: View {
     let aspect: CGFloat
+    let playback: PlaybackController
+    @Binding var placement: FloatingPreviewPlacement
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
-    private var size: CGSize {
+    @State private var dragStart: CGPoint?
+    @State private var liveOrigin: CGPoint?
+
+    // (Computed: a generic type cannot have stored static properties.)
+    private static var margin: CGFloat { 8 }
+    private static var barHeight: CGFloat { 30 }
+    private static var controlsHeight: CGFloat { 36 }
+
+    /// The size of 1.7 (small).
+    static func baseVideoSize(aspect: CGFloat) -> CGSize {
         if aspect >= 1 { return CGSize(width: 250, height: 250 / aspect) }
         return CGSize(width: min(170, 300 * aspect), height: min(170, 300 * aspect) / aspect)
     }
 
+    /// The video's size for `size` in a screen area of `container`.
+    static func videoSize(aspect: CGFloat, size: FloatingPreviewSize, container: CGSize) -> CGSize {
+        let base = baseVideoSize(aspect: aspect)
+        let availableWidth = max(80, container.width - 2 * margin)
+        let availableHeight = max(80, container.height * 0.75 - barHeight - controlsHeight)
+        // The largest factor that still fits the screen area.
+        let room = min(availableWidth / base.width, availableHeight / base.height)
+        let largest = FloatingPreviewSize.large.factor
+        let factor: CGFloat
+        if room >= largest {
+            factor = size.factor
+        } else if room >= 1.2 {
+            // Small stays; large takes the room there is; medium halfway.
+            factor = [1, 1 + (room - 1) / 2, room][size.rawValue]
+        } else {
+            factor = size.factor * room / largest
+        }
+        return CGSize(width: (base.width * factor).rounded(), height: (base.height * factor).rounded())
+    }
+
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            content()
-                .frame(width: size.width, height: size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("floatingPreview.stage")
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(DepthStudioColors.cyan.opacity(0.7), lineWidth: 1))
-                .opacity(0.88)
-                .allowsHitTesting(false)
+        GeometryReader { proxy in
+            let container = proxy.size
+            let video = Self.videoSize(aspect: aspect, size: placement.size, container: container)
+            let panel = CGSize(width: max(video.width, 176), height: Self.barHeight + video.height + Self.controlsHeight)
+            let origin = clamped(liveOrigin ?? placement.origin
+                                 ?? CGPoint(x: container.width - panel.width - 12, y: Self.margin),
+                                 panel: panel, container: container)
+            VStack(spacing: 0) {
+                topBar(panel: panel, container: container, origin: origin)
+                stage(video: video, panel: panel, container: container, origin: origin)
+                controls
+            }
+            .frame(width: panel.width, height: panel.height)
+            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(DepthStudioColors.cyan.opacity(0.7), lineWidth: 1))
+            .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("floatingPreview")
+            .position(x: origin.x + panel.width / 2, y: origin.y + panel.height / 2)
+        }
+    }
+
+    private func topBar(panel: CGSize, container: CGSize, origin: CGPoint) -> some View {
+        HStack(spacing: 4) {
+            ForEach(FloatingPreviewSize.allCases) { size in
+                Button { placement.size = size } label: {
+                    Text(size.title)
+                        .font(.caption2.weight(.bold))
+                        .frame(width: 24, height: 20)
+                        .foregroundStyle(placement.size == size ? Color.black : Color.white)
+                        .background(placement.size == size ? DepthStudioColors.cyan : Color.white.opacity(0.14),
+                                    in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("預覽影像尺寸 \(size.title)")
+                .accessibilityValue(placement.size == size ? "1" : "0")
+                .accessibilityIdentifier("floatingPreview.size.\(size.identifier)")
+            }
+            // The empty part of the bar moves the window too.
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(moveGesture(panel: panel, container: container, origin: origin))
+                .accessibilityHidden(true)
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title3)
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(Color.white, Color.black.opacity(0.65))
             }
-            .padding(4)
+            .buttonStyle(.plain)
             .accessibilityLabel("關閉預覽影像")
             .accessibilityIdentifier("floatingPreview.close")
         }
-        .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("floatingPreview")
+        .padding(.horizontal, 6)
+        .frame(height: Self.barHeight)
+    }
+
+    private func stage(video: CGSize, panel: CGSize, container: CGSize, origin: CGPoint) -> some View {
+        content()
+            .frame(width: video.width, height: video.height)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .opacity(0.92)
+            // The HUD here is locked: touches never reach it.
+            .allowsHitTesting(false)
+            .overlay {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(moveGesture(panel: panel, container: container, origin: origin))
+                    .accessibilityElement()
+                    .accessibilityLabel("拖曳以移動預覽影像")
+                    .accessibilityIdentifier("floatingPreview.dragArea")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("floatingPreview.stage")
+    }
+
+    private var controls: some View {
+        HStack(spacing: 6) {
+            Button { playback.togglePlayback() } label: {
+                Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.caption.weight(.bold))
+                    .frame(width: 26, height: 26)
+                    .foregroundStyle(DepthStudioColors.cyan)
+                    .background(Color.white.opacity(0.12), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!playback.hasVideo)
+            .accessibilityLabel(playback.isPlaying ? "暫停" : "播放")
+            .accessibilityIdentifier("floatingPreview.play")
+            Slider(value: Binding(get: { playback.currentTime }, set: { playback.seek(to: $0) }),
+                   in: 0...max(playback.duration, 0.1))
+                .tint(DepthStudioColors.cyan)
+                .disabled(!playback.hasVideo)
+                .accessibilityIdentifier("floatingPreview.slider")
+            Text(StudioFormat.clock(playback.currentTime))
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .accessibilityIdentifier("floatingPreview.time")
+        }
+        .padding(.horizontal, 6)
+        .frame(height: Self.controlsHeight)
+    }
+
+    /// Moves the window with the finger; it stays where it is let go (inside the screen).
+    private func moveGesture(panel: CGSize, container: CGSize, origin: CGPoint) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .onChanged { value in
+                let start = dragStart ?? origin
+                if dragStart == nil { dragStart = origin }
+                liveOrigin = clamped(CGPoint(x: start.x + value.translation.width, y: start.y + value.translation.height),
+                                     panel: panel, container: container)
+            }
+            .onEnded { _ in
+                placement.origin = liveOrigin ?? origin
+                liveOrigin = nil
+                dragStart = nil
+            }
+    }
+
+    private func clamped(_ point: CGPoint, panel: CGSize, container: CGSize) -> CGPoint {
+        let maxX = max(Self.margin, container.width - panel.width - Self.margin)
+        let maxY = max(Self.margin, container.height - panel.height - Self.margin)
+        return CGPoint(x: min(maxX, max(Self.margin, point.x)), y: min(maxY, max(Self.margin, point.y)))
     }
 }
 
