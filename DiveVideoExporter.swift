@@ -35,7 +35,7 @@ enum DiveExportError: LocalizedError {
         switch self {
         case .noVideoTrack: return "找不到可輸出的影片影像軌。"
         case .invalidDuration: return "影片長度無效。"
-        case .invalidSamples: return "潛水數據不足（少於兩個有效樣本）或含無效數值，無法建立 HUD。"
+        case .invalidSamples: return "手錶數據不足或時間戳重複，無法建立 HUD。"
         case .cannotCreateExportSession: return "無法建立影片輸出工作。"
         case .unsupportedOutputType: return "目前輸出格式不受支援，請選擇 MP4。"
         case .exportFailed(let message): return "輸出工作失敗：\(message)"
@@ -75,10 +75,9 @@ final class DiveVideoExporter {
         progress: ((Double) -> Void)? = nil,
         completion: @escaping (Result<URL, Error>) -> Void
     ) {
-        // Sorted, with repeated times merged (the same samples as the preview's reading).
-        let sorted = DiveDataInterpolator.normalized(samples)
+        let sorted = samples.sorted { $0.elapsedSeconds < $1.elapsedSeconds }
         guard sorted.count >= 2,
-              sorted.allSatisfy({ $0.elapsedSeconds.isFinite && $0.depthMeters.isFinite && $0.depthMeters >= 0 }) else {
+              zip(sorted, sorted.dropFirst()).allSatisfy({ $0.elapsedSeconds < $1.elapsedSeconds }) else {
             completion(.failure(DiveExportError.invalidSamples))
             return
         }
@@ -319,9 +318,7 @@ final class DiveVideoExporter {
                                           samples: samples, maximumDepth: maximum, unit: unit,
                                           videoDuration: videoDuration, sync: sync, interpolator: interpolator, style: style)
             case "depthGauge":
-                let geometry = DepthGaugeGeometry(unit: unit, maximumDepth: maximum, mirrored: hudSettings.gaugeMirrored,
-                                                  earlyTurnDepth: hudSettings.earlyTurnDepth)
-                layer = DepthGaugeLayerBuilder(geometry: geometry, style: style)
+                layer = DepthGaugeLayerBuilder(geometry: DepthGaugeGeometry(unit: unit, maximumDepth: maximum), style: style)
                     .makeLayer(liveTimes: liveTimes, diveStart: diveStart, diveEnd: diveEnd, videoDuration: videoDuration) { time in
                         reading(at: time)?.depthMeters
                     }
@@ -387,7 +384,7 @@ final class DiveVideoExporter {
             return DepthTextSpec(text: "--", look: .value, live: { $0.temperatureCelsius.map { String(format: "%.1f°", $0) } ?? "--" },
                                  label: "WATER TEMP")
         case "speedValue":
-            return DepthTextSpec(text: "0.0 m/s", look: .speed, live: { HUDSpeedFormat.text($0.verticalSpeedMetersPerSecond) },
+            return DepthTextSpec(text: "0.0 m/s", look: .speed, live: { String(format: "%.1f m/s", $0.verticalSpeedMetersPerSecond ?? 0) },
                                  label: "DEPTH / SEC", labelFirst: false)
         default: return nil
         }

@@ -78,10 +78,6 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
     var divingType: String
     /// 字體顏色、陰影、對比 of each field; fields without an entry keep their original look.
     var styles: [String: HUDItemStyle]
-    /// 1.8: the depth gauge drawn mirrored left-right (scale on the left, badges on the right).
-    var gaugeMirrored: Bool
-    /// 1.8: optional Early Turn depth (m) marked in yellow on the depth gauge; nil = no mark.
-    var earlyTurnDepth: Double?
 
     init() {
         // A value with its label is placed by the block's centre (between the old label
@@ -109,8 +105,6 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         identityScale = 0.80
         divingType = "CWTB"
         styles = [:]
-        gaugeMirrored = false
-        earlyTurnDepth = nil
     }
 
     /// Settings saved by older versions have no `styles` (and could lack other keys):
@@ -130,9 +124,6 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         identityScale = try c.decodeIfPresent(Double.self, forKey: .identityScale) ?? defaults.identityScale
         divingType = try c.decodeIfPresent(String.self, forKey: .divingType) ?? defaults.divingType
         styles = (try? c.decodeIfPresent([String: HUDItemStyle].self, forKey: .styles)) ?? [:]
-        // Older settings have neither: not mirrored, no Early Turn mark.
-        gaugeMirrored = (try? c.decodeIfPresent(Bool.self, forKey: .gaugeMirrored)) ?? false
-        earlyTurnDepth = (try? c.decodeIfPresent(Double.self, forKey: .earlyTurnDepth)) ?? nil
     }
 
     static func load() -> HUDSettings {
@@ -171,7 +162,6 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         if !Self.diveTypes.contains(result.divingType) { result.divingType = "CWTB" }
         if HUDCountryOption.assetName(for: result.country) == nil { result.country = "chinesetaipei" }
         result.styles = result.styles.mapValues(\.sanitized).filter { !$0.value.isDefault }
-        if let depth = result.earlyTurnDepth, !(depth.isFinite && depth > 0) { result.earlyTurnDepth = nil }
         return result
     }
 

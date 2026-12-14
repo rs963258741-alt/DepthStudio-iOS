@@ -70,8 +70,7 @@ enum DiveSessionSplitter {
             let origin = part[0].elapsedSeconds
             let rebased = part.enumerated().map { index, sample in
                 DiveSample(id: index, elapsedSeconds: sample.elapsedSeconds - origin,
-                           depthMeters: sample.depthMeters, temperatureCelsius: sample.temperatureCelsius,
-                           verticalSpeedMetersPerSecond: sample.verticalSpeedMetersPerSecond)
+                           depthMeters: sample.depthMeters, temperatureCelsius: sample.temperatureCelsius)
             }
             let diveRecord = DiveRecord(
                 manufacturer: record.manufacturer,

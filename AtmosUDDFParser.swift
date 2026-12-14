@@ -5,10 +5,6 @@ struct DiveSample: Identifiable, Codable, Equatable {
     let elapsedSeconds: Double
     let depthMeters: Double
     let temperatureCelsius: Double?
-    /// Signed vertical speed at this sample (m/s, positive = descending) when the source
-    /// gives one (the manual nodes' profile, 1.8). Watch logs leave it nil; the speed is then
-    /// derived from the depths (DiveDataInterpolator).
-    var verticalSpeedMetersPerSecond: Double? = nil
 }
 
 struct DiveRecord: Codable, Equatable {
@@ -116,8 +112,11 @@ final class AtmosUDDFParser: NSObject, XMLParserDelegate {
     private func append(_ values: [String: String]) {
         guard let t = Double(values["divetime"] ?? ""),
               let d = Double(values["depth"] ?? ""), t.isFinite, d.isFinite, d >= 0 else { return }
-        // UDDF stores temperatures in kelvin (converted once).
-        let celsius = Double(values["temperature"] ?? "").flatMap { WaterTemperature.celsius($0, units: "K") }
+        let kelvin = Double(values["temperature"] ?? "")
+        let celsius = kelvin.flatMap { k -> Double? in
+            guard k.isFinite, (200...350).contains(k) else { return nil }
+            return k - 273.15
+        }
         samples.append(DiveSample(id: samples.count, elapsedSeconds: t,
                                   depthMeters: d, temperatureCelsius: celsius))
     }

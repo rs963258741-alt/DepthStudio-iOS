@@ -32,8 +32,6 @@ struct PoolModeView: View {
     @State private var playback = PlaybackController()
     @State private var outputAspect: OutputAspect = .original
     @State private var showingFloatingPreview = false
-    /// 1.8: the floating preview's size and place, kept while this screen is open.
-    @State private var floatingPlacement = FloatingPreviewPlacement()
     /// The docked preview shows while the main preview has scrolled away and 02 (泳池設定
     ///與時間節點) fills the screen, like the depth mode's time sync.
     @State private var previewScrolledAway = false
@@ -129,12 +127,13 @@ struct PoolModeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
-        .overlay {
+        .overlay(alignment: .topTrailing) {
             if showingFloatingPreview {
-                FloatingPreviewPanel(aspect: stageRatio, playback: playback, placement: $floatingPlacement,
-                                     onClose: { showingFloatingPreview = false }) {
+                FloatingPreviewPanel(aspect: stageRatio, onClose: { showingFloatingPreview = false }) {
                     PoolFloatingPreview(playback: playback, timeline: timeline, settings: hudSettings)
                 }
+                .padding(.top, 8)
+                .padding(.trailing, 12)
                 .transition(.opacity)
             }
         }

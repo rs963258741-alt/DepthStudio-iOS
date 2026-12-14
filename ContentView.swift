@@ -66,11 +66,6 @@ struct ContentView: View {
     /// 時間同步 (智慧／進階／手動): the one offset the previews and the export use.
     /// Reset whenever the video or the dive log changes.
     @State private var syncState = DiveSyncState()
-    /// 1.8: where the HUD's dive comes from — the watch log (with its sync) or the manual
-    /// nodes. Switching keeps the other one as it is.
-    @State private var dataSource: DepthDataSource = .watch
-    @State private var confirmingManualNodes = false
-    @State private var manualNodes = DepthManualNodes()
     @State private var summaryExpanded = false
     /// The docked preview shows while the main preview has scrolled away and the sync
     /// settings fill the screen.
@@ -79,8 +74,6 @@ struct ContentView: View {
     @State private var keyboardShown = false
     @State private var outputAspect: OutputAspect = .original
     @State private var showingFloatingPreview = false
-    /// 1.8: the floating preview's size and place, kept while this screen is open.
-    @State private var floatingPlacement = FloatingPreviewPlacement()
     /// Preset slot (1 or 2) waiting for 「設為預設」 confirmation.
     @State private var confirmingPresetSlot: Int?
     @State private var savedPresetSlots = HUDSettings.savedPresetSlots()
@@ -103,36 +96,20 @@ struct ContentView: View {
     }
 
     private var videoContentTypes: [UTType] { [.movie, .mpeg4Movie, .quickTimeMovie] }
-    private var canExport: Bool { videoURL != nil && (hudRecord?.samples.count ?? 0) >= 2 && !isExporting }
-    /// The manual-node dive, when that source is chosen and the nodes are complete and valid.
-    private var manualProfile: ManualDiveProfile? {
-        guard dataSource == .manual else { return nil }
-        return manualNodes.profile(videoDuration: playback.hasVideo && playback.duration > 0 ? playback.duration : nil)
-    }
-    /// The dive the HUD, the chart, the gauge and the export show (1.8): the watch log, or
-    /// the manual nodes' worked-out dive (nil while they are incomplete or invalid).
-    private var hudRecord: DiveRecord? { dataSource == .manual ? manualProfile?.record : diveRecord }
-    /// Fields without a source: the manual nodes have no water temperature.
-    private var hiddenHUDIDs: Set<String> { dataSource == .manual ? ["tempValue"] : [] }
-    private var maximumDepth: Double { hudRecord?.maximumDepthMeters ?? hudRecord?.samples.map(\.depthMeters).max() ?? 10 }
+    private var canExport: Bool { videoURL != nil && (diveRecord?.samples.count ?? 0) >= 2 && !isExporting }
+    private var maximumDepth: Double { diveRecord?.maximumDepthMeters ?? diveRecord?.samples.map(\.depthMeters).max() ?? 10 }
     private var deviceName: String { diveRecord?.computerModel ?? "DEPTH STUDIO" }
-    /// The gauge's scale covers the deepest sample (like the stage and the export).
-    private var gaugeMaximumDepth: Double { max(maximumDepth, hudRecord?.samples.map(\.depthMeters).max() ?? 0) }
     /// Width ÷ height of the preview stage and of the export.
     private var stageRatio: CGFloat {
         playback.hasVideo ? outputAspect.ratio(source: playback.videoAspect) : 9.0 / 16.0
     }
     private var demoReading: DiveReading? {
-        hudRecord.flatMap { (try? DiveDataInterpolator(samples: $0.samples))?.reading(at: stillReadingTime) }
+        diveRecord.flatMap { (try? DiveDataInterpolator(samples: $0.samples))?.reading(at: 11.8) }
     }
     /// Moments of the current dive log (maximum depth, descent, surface) for syncing.
     private var landmarks: DiveLogLandmarks? { diveRecord.flatMap { DiveLogLandmarks(samples: $0.samples) } }
     /// The sync of the stage, the floating and docked previews and the export.
-    /// The time of the still HUD shown before a video is loaded: the demo's 11.8 s, or the
-    /// manual dive's deepest point.
-    private var stillReadingTime: Double { manualProfile.map { $0.bottomTime - $0.startTime } ?? 11.8 }
-    /// Video time → dive time for the HUD: the watch sync, or (manual nodes) video − t₀.
-    private var currentSync: TimelineSync { manualProfile?.sync ?? syncState.timelineSync }
+    private var currentSync: TimelineSync { syncState.timelineSync }
     private var showsDockedPreview: Bool {
         playback.hasVideo && previewScrolledAway && syncFillsScreen && !showingFloatingPreview && !keyboardShown
     }
@@ -178,13 +155,12 @@ struct ContentView: View {
                 DockedPreviewPanel(aspect: stageRatio, playback: playback) {
                     DiveFloatingPreview(
                         playback: playback,
-                        samples: hudRecord?.samples ?? [],
+                        samples: diveRecord?.samples ?? [],
                         sync: currentSync,
                         demoReading: demoReading,
                         maximumDepth: maximumDepth,
                         deviceName: deviceName,
-                        settings: hudSettings,
-                        hiddenIDs: hiddenHUDIDs
+                        settings: hudSettings
                     )
                 }
                 .padding(.top, 6)
@@ -194,21 +170,21 @@ struct ContentView: View {
         // While typing (e.g. the offset), the keyboard and the dock would leave little room.
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
-        .overlay {
+        .overlay(alignment: .topTrailing) {
             if showingFloatingPreview {
-                FloatingPreviewPanel(aspect: stageRatio, playback: playback, placement: $floatingPlacement,
-                                     onClose: { showingFloatingPreview = false }) {
+                FloatingPreviewPanel(aspect: stageRatio, onClose: { showingFloatingPreview = false }) {
                     DiveFloatingPreview(
                         playback: playback,
-                        samples: hudRecord?.samples ?? [],
+                        samples: diveRecord?.samples ?? [],
                         sync: currentSync,
                         demoReading: demoReading,
                         maximumDepth: maximumDepth,
                         deviceName: deviceName,
-                        settings: hudSettings,
-                        hiddenIDs: hiddenHUDIDs
+                        settings: hudSettings
                     )
                 }
+                .padding(.top, 8)
+                .padding(.trailing, 12)
                 .transition(.opacity)
             }
         }
@@ -352,14 +328,13 @@ struct ContentView: View {
                 }
                 DiveStageView(
                     playback: playback,
-                    samples: hudRecord?.samples ?? [],
+                    samples: diveRecord?.samples ?? [],
                     sync: currentSync,
                     maximumDepth: maximumDepth,
                     deviceName: deviceName,
                     settings: $hudSettings,
                     selectedHUDItem: $selectedHUDItem,
-                    isEditing: isEditingLayout,
-                    hiddenIDs: hiddenHUDIDs
+                    isEditing: isEditingLayout
                 )
                 .aspectRatio(stageRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
@@ -385,16 +360,15 @@ struct ContentView: View {
                         }
                     }
                     .overlay {
-                        if let record = hudRecord {
+                        if let record = diveRecord {
                             DiveHUDOverlay(
-                                reading: (try? DiveDataInterpolator(samples: record.samples))?.reading(at: stillReadingTime),
+                                reading: (try? DiveDataInterpolator(samples: record.samples))?.reading(at: 11.8),
                                 samples: record.samples,
                                 maximumDepth: maximumDepth,
                                 deviceName: deviceName,
                                 settings: $hudSettings,
                                 selectedItem: $selectedHUDItem,
-                                isEditing: isEditingLayout,
-                                hiddenIDs: hiddenHUDIDs
+                                isEditing: isEditingLayout
                             )
                         }
                     }
@@ -469,12 +443,6 @@ struct ContentView: View {
                     }
                 }
                 .buttonStyle(.bordered).tint(DepthStudioColors.muted)
-
-                if selectedHUDItem == "depthGauge" {
-                    Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-                    DepthGaugeOptionsEditor(mirrored: $hudSettings.gaugeMirrored, earlyTurnDepth: $hudSettings.earlyTurnDepth,
-                                            maximumDepth: gaugeMaximumDepth)
-                }
 
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
                 HUDStyleEditor(itemTitle: HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "",
@@ -589,63 +557,24 @@ struct ContentView: View {
     private var syncSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("02 / 潛水紀錄摘要與時間同步", subtitle: "選擇同步模式，一邊看影片一邊擷取時間點。")
-            dataSourcePicker
-            if dataSource == .manual {
-                ManualNodesPanel(nodes: $manualNodes, playback: playback)
-            } else {
-                if sessionDives.count >= 2 { divePicker }
-                if let diveRecord {
-                    DisclosureGroup(isExpanded: $summaryExpanded) {
-                        diveSummary(diveRecord).padding(.top, 8)
-                    } label: {
-                        Text(summaryLine(diveRecord))
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(DepthStudioColors.cyan)
-                            .accessibilityIdentifier("summary.line")
-                    }
-                    .tint(DepthStudioColors.cyan)
-                    .accessibilityIdentifier("summary.toggle")
+            if sessionDives.count >= 2 { divePicker }
+            if let diveRecord {
+                DisclosureGroup(isExpanded: $summaryExpanded) {
+                    diveSummary(diveRecord).padding(.top, 8)
+                } label: {
+                    Text(summaryLine(diveRecord))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(DepthStudioColors.cyan)
+                        .accessibilityIdentifier("summary.line")
                 }
-                DiveSyncPanel(state: $syncState, landmarks: landmarks, samples: diveRecord?.samples ?? [],
-                              playback: playback, videoURL: videoURL)
+                .tint(DepthStudioColors.cyan)
+                .accessibilityIdentifier("summary.toggle")
             }
+            DiveSyncPanel(state: $syncState, landmarks: landmarks, samples: diveRecord?.samples ?? [],
+                          playback: playback, videoURL: videoURL)
         }
         .padding(14)
         .background(DepthStudioColors.card, in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    /// 1.8: 手錶數據 or 手動節點（無需手錶）. Entering the manual nodes always asks first;
-    /// 取消 keeps the current source. The watch log and its sync are kept either way.
-    private var dataSourcePicker: some View {
-        HStack(spacing: 6) {
-            ForEach(DepthDataSource.allCases) { source in
-                Button {
-                    if source == .manual, dataSource != .manual {
-                        confirmingManualNodes = true
-                    } else {
-                        dataSource = source
-                    }
-                } label: {
-                    Text(source.title)
-                        .font(.caption.weight(.bold))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .foregroundStyle(dataSource == source ? Color.black : Color.white)
-                        .background(dataSource == source ? DepthStudioColors.cyan : Color.white.opacity(0.10),
-                                    in: RoundedRectangle(cornerRadius: 9))
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(dataSource == source ? "1" : "0")
-                .accessibilityIdentifier("source.\(source.rawValue)")
-            }
-        }
-        .alert("手動節點（無需手錶）", isPresented: $confirmingManualNodes) {
-            Button("取消", role: .cancel) {}
-            Button("繼續") { dataSource = .manual }
-        } message: {
-            Text(DepthDataSource.manualReminder)
-        }
     }
 
     /// Which dive of a session log is used (Garmin FIT with several dives).
@@ -880,9 +809,6 @@ struct ContentView: View {
                 summaryValue("平均深度", value: record.averageDepthMeters.map { String(format: "%.1f m", $0) } ?? "—")
                 summaryValue("紀錄時間", value: record.durationSeconds.map(timeLabel) ?? "—")
             }
-            // 1.8: from the log's start of descent, first arrival at the real maximum and return
-            // to the surface; 「—」 where the log has no trustworthy time.
-            AverageSpeedsRow(speeds: DiveAverageSpeeds(landmarks: DiveLogLandmarks(samples: record.samples)))
             if let model = record.computerModel { Text("裝置：\(model)").font(.caption2).foregroundStyle(.secondary) }
             if let serial = record.serialNumber { Text("序號：\(serial)").font(.caption2).foregroundStyle(.secondary) }
             if let date = record.dateTime { Text("紀錄時間：\(date)").font(.caption2).foregroundStyle(.secondary) }
@@ -1036,7 +962,7 @@ struct ContentView: View {
     }
 
     private func exportVideo() {
-        guard let videoURL, let record = hudRecord else { return }
+        guard let videoURL, let record = diveRecord else { return }
         // The same sync as the preview, applied once.
         let sync = currentSync
         // Always a new file; the imported video is never written to.
@@ -1049,9 +975,7 @@ struct ContentView: View {
         exportedVideoURL = nil
         exportInfo = "正在分析來源影片並準備 MP4…"
         statusMessage = "開始輸出，請保持 App 在前景並避免中途關閉。"
-        var exported = hudSettings
-        for id in hiddenHUDIDs { exported.visibility[id] = false }
-        let settings = DiveExportSettings(hudSettings: exported, deviceName: record.computerModel ?? "DEPTH STUDIO")
+        let settings = DiveExportSettings(hudSettings: hudSettings, deviceName: record.computerModel ?? "DEPTH STUDIO")
         DiveVideoExporter().export(videoURL: videoURL, samples: record.samples, maximumDepth: maximumDepth, sync: sync,
                                    settings: settings, aspect: outputAspect, outputURL: destination,
                                    progress: { value in

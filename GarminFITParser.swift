@@ -154,23 +154,18 @@ final class GarminFITParser {
             let rawValue = field.getValueFor(0).doubleValue
             guard rawValue.isFinite else { continue }
 
-            // The SDK returns the raw value; the field's own scale, offset and units are
-            // applied here exactly once (FIT: value = raw / scale − offset).
             let scale = definition.isScaleValid() ? max(1.0, Double(definition.getScale())) : 1.0
             let offset = definition.isOffsetValid() ? Double(definition.getOffset()) : 0.0
-            let units = (0..<Int(definition.numUnitsValues)).compactMap { index -> String? in
-                definition.isUnitsValidforIndex(UInt8(index)) ? definition.getUnitsforIndex(UInt8(index)) : nil
-            }.first
-            if let value = WaterTemperature.celsius(rawValue / scale - offset, units: units) { return value }
+            let value = rawValue / scale - offset
+            if value.isFinite, (-10.0...60.0).contains(value) { return value }
         }
         return nil
     }
 
-    /// FIT Record.temperature: whole degrees Celsius (sint8, scale 1, no offset). Garmin
-    /// writes the watch's own sensor here.
     private static func nativeTemperature(from record: FITRecordMesg) -> Double? {
         guard record.isTemperatureValid() else { return nil }
-        return WaterTemperature.celsius(Double(record.getTemperature()), units: "C")
+        let value = Double(record.getTemperature())
+        return value.isFinite && (-10.0...60.0).contains(value) ? value : nil
     }
 
     private static func validDepth(_ value: Double, allowZero: Bool) -> Double? {
@@ -231,24 +226,5 @@ enum GarminFITParseError: LocalizedError {
         case .duplicateTimestamps:
             return "FIT 深度資料的時間戳重複，無法建立有效時間軸。"
         }
-    }
-}
-
-/// Water temperature in °C from a value in the units its file declares (1.8): converted once,
-/// K − 273.15, (°F − 32) × 5/9, °C as it is; unknown or missing units are taken as °C. A
-/// result outside −10…60 °C is not a water temperature and is dropped (shown as "--").
-/// No fixed correction is ever applied: a watch whose sensor reads high keeps its values.
-enum WaterTemperature {
-    static func celsius(_ value: Double, units: String?) -> Double? {
-        guard value.isFinite else { return nil }
-        let key = (units ?? "").lowercased().replacingOccurrences(of: "°", with: "")
-            .replacingOccurrences(of: "º", with: "").trimmingCharacters(in: .whitespaces)
-        let celsius: Double
-        switch key {
-        case "k", "kelvin": celsius = value - 273.15
-        case "f", "degf", "fahrenheit": celsius = (value - 32) * 5 / 9
-        default: celsius = value
-        }
-        return (-10.0...60.0).contains(celsius) ? celsius : nil
     }
 }
