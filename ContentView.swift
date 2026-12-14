@@ -111,7 +111,9 @@ struct ContentView: View {
     }
     /// The dive the HUD, the chart, the gauge and the export show (1.8): the watch log, or
     /// the manual nodes' worked-out dive (nil while they are incomplete or invalid).
-    private var hudRecord: DiveRecord? { dataSource == .manual ? manualProfile?.record : diveRecord }
+    private var hudRecord: DiveRecord? {
+        dataSource == .manual ? manualProfile.map { ManualRecordCache.shared.record(for: $0) } : diveRecord
+    }
     /// Fields without a source: the manual nodes have no water temperature.
     private var hiddenHUDIDs: Set<String> { dataSource == .manual ? ["tempValue"] : [] }
     private var maximumDepth: Double { hudRecord?.maximumDepthMeters ?? hudRecord?.samples.map(\.depthMeters).max() ?? 10 }
@@ -312,7 +314,8 @@ struct ContentView: View {
                            icon: "waveform.path", loading: isImportingDiveLog) {
                     beginFileImport(.diveLog)
                 }
-                PhotosPicker(selection: $selectedPhotoVideo, matching: .videos, photoLibrary: .shared()) {
+                PhotosPicker(selection: $selectedPhotoVideo, matching: .videos, preferredItemEncoding: .current,
+                         photoLibrary: .shared()) {
                     importCardLabel(title: "從照片匯入影片",
                                     subtitle: isImportingVideo ? "正在載入影片…" : (videoOriginalName ?? videoURL?.lastPathComponent ?? "直接選擇 iPhone 相簿影片"),
                                     subtitleIsHelp: !isImportingVideo && videoOriginalName == nil && videoURL == nil,

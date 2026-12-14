@@ -202,3 +202,24 @@ struct DiveAverageSpeeds: Equatable {
         return String(format: "%.1f m/s", (speed * 10).rounded() / 10)
     }
 }
+
+/// The manual dive's log, built once per set of values (1.8): the preview's views get the same
+/// samples array (so DiveInterpolatorCache can reuse its interpolator) instead of a new one for
+/// each view on each redraw.
+final class ManualRecordCache: @unchecked Sendable {
+    static let shared = ManualRecordCache()
+
+    private let lock = NSLock()
+    private var profile: ManualDiveProfile?
+    private var cached: DiveRecord?
+
+    func record(for profile: ManualDiveProfile) -> DiveRecord {
+        lock.lock()
+        defer { lock.unlock() }
+        if profile == self.profile, let cached { return cached }
+        let record = profile.record
+        self.profile = profile
+        cached = record
+        return record
+    }
+}

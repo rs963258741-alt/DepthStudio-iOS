@@ -105,20 +105,29 @@ final class PerformanceMeasurementTests: XCTestCase {
         }
     }
 
-    /// The HUD reading the preview computes on every redraw (DiveStageView.reading).
+    /// The HUD reading the preview computes on every redraw (DiveStageView.reading): a
+    /// 3-minute watch log (1 s samples) and a 3-minute dive of manual nodes (0.1 s samples).
     @MainActor
     func testPreviewReadingCost() throws {
-        let dive = samples(covering: 180)
         let sync = try TimelineSync(offsetSeconds: 0)
-        let clock = ContinuousClock()
-        let start = clock.now
-        var count = 0
-        for frame in 0..<2000 {
-            if DiveStageView.reading(samples: dive, sync: sync, videoTime: Double(frame) * 0.09) != nil { count += 1 }
+        var logs: [(String, [DiveSample])] = [("watch log", samples(covering: 180))]
+        // The manual nodes exist from 1.8 on; the 1.7.3 baseline has only the watch log.
+        if let manual = Self.manualSamples() { logs.append(("manual nodes", manual)) }
+        for (name, dive) in logs {
+            let clock = ContinuousClock()
+            let start = clock.now
+            var count = 0
+            for frame in 0..<2000 {
+                if DiveStageView.reading(samples: dive, sync: sync, videoTime: Double(frame) * 0.09) != nil { count += 1 }
+            }
+            let total = Self.seconds(clock.now - start)
+            print(String(format: "[perf] preview reading (%@): %.1f µs per redraw (%d samples)", name, total / 2000 * 1e6, dive.count))
+            XCTAssertGreaterThan(count, 0)
         }
-        let total = Self.seconds(clock.now - start)
-        print(String(format: "[perf] preview reading: %.1f µs per redraw (%d samples)", total / 2000 * 1e6, dive.count))
-        XCTAssertGreaterThan(count, 0)
+    }
+
+    private static func manualSamples() -> [DiveSample]? {
+        ManualDiveProfile(maximumDepth: 30, startTime: 0, bottomTime: 80, surfaceTime: 180).record.samples
     }
 
     // MARK: Export (按輸出 → MP4 可播放)
@@ -135,6 +144,8 @@ final class PerformanceMeasurementTests: XCTestCase {
             var totals: [Double] = []
             var huds: [Double] = []
             var frames: [Double] = []
+            var graphs: [Double] = []
+            var plain: [Double] = []
             var peaks: [Double] = []
             var failures = 0
             for run in 0..<3 {
@@ -152,15 +163,24 @@ final class PerformanceMeasurementTests: XCTestCase {
                 }
                 huds.append(Self.seconds(clock.now - hudStart))
 
-                // The HUD drawn for each frame of one second (overlay + composite into a buffer).
+                // The HUD of each frame of one second: building its image (overlay(at:)) and
+                // drawing it into an output buffer like the compositor does.
                 let renderer = HUDOverlayRenderer(root: hud)
-                let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+                let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(),
+                                                  .cacheIntermediates: false])
+                var buffer: CVPixelBuffer?
+                CVPixelBufferCreate(nil, Int(renderSize.width), Int(renderSize.height), kCVPixelFormatType_32BGRA,
+                                    [kCVPixelBufferMetalCompatibilityKey as String: true] as CFDictionary, &buffer)
+                var graph = 0.0
                 let frameStart = clock.now
                 for index in 0..<30 {
+                    let graphStart = clock.now
                     let image = renderer.overlay(at: min(material.seconds, Double(index) / 30 + 1))
-                    _ = context.createCGImage(image, from: CGRect(origin: .zero, size: renderSize))
+                    graph += Self.seconds(clock.now - graphStart)
+                    if let buffer { context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: renderSize), colorSpace: nil) }
                 }
                 frames.append(Self.seconds(clock.now - frameStart) / 30)
+                graphs.append(graph / 30)
 
                 // The whole export, with the peak memory while it runs.
                 var peak = Self.footprintMB()
@@ -188,10 +208,24 @@ final class PerformanceMeasurementTests: XCTestCase {
                 peak = max(peak, await sampler.value)
                 peaks.append(peak)
                 try? FileManager.default.removeItem(at: output)
+
+                // The same export with every HUD field hidden: the cost of the video alone.
+                var hidden = settings
+                hidden.setAllVisible(false)
+                let plainStart = clock.now
+                _ = try? await ExportRecorder().run { progress, completion in
+                    DiveVideoExporter().export(videoURL: url, samples: dive, maximumDepth: 20,
+                                               sync: try! TimelineSync(offsetSeconds: 0),
+                                               settings: DiveExportSettings(hudSettings: hidden, deviceName: "PERF"),
+                                               aspect: .original, outputURL: output, progress: progress, completion: completion)
+                }
+                plain.append(Self.seconds(clock.now - plainStart))
+                try? FileManager.default.removeItem(at: output)
             }
-            print(String(format: "[perf] export %@: total median %.2f s (runs %@), HUD build %.3f s, HUD per frame %.1f ms, peak memory %.0f MB, failures %d/3",
+            print(String(format: "[perf] export %@: total median %.2f s (runs %@), without HUD %.2f s (runs %@), HUD build %.3f s, HUD per frame %.1f ms (image %.2f ms + drawing), peak memory %.0f MB, failures %d/3",
                          material.name, Self.median(totals), totals.map { String(format: "%.2f", $0) }.joined(separator: "/"),
-                         Self.median(huds), Self.median(frames) * 1000, peaks.max() ?? 0, failures))
+                         Self.median(plain), plain.map { String(format: "%.2f", $0) }.joined(separator: "/"),
+                         Self.median(huds), Self.median(frames) * 1000, Self.median(graphs) * 1000, peaks.max() ?? 0, failures))
             XCTAssertEqual(failures, 0, material.name)
         }
     }

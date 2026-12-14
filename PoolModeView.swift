@@ -246,7 +246,8 @@ struct PoolModeView: View {
     private var importSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("01 / 匯入平潛影片", subtitle: "不需要潛水錶數據；距離與速率由影片時間節點計算。")
-            PhotosPicker(selection: $selectedPhotoVideo, matching: .videos, photoLibrary: .shared()) {
+            PhotosPicker(selection: $selectedPhotoVideo, matching: .videos, preferredItemEncoding: .current,
+                         photoLibrary: .shared()) {
                 HStack(spacing: 12) {
                     Image(systemName: "photo.on.rectangle").font(.title2).foregroundStyle(DepthStudioColors.cyan)
                     VStack(alignment: .leading, spacing: 3) {

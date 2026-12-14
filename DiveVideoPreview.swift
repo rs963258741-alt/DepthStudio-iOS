@@ -33,8 +33,38 @@ struct DiveStageView: View {
     }
 
     static func reading(samples: [DiveSample], sync: TimelineSync, videoTime: Double) -> DiveReading? {
-        guard let interpolator = try? DiveDataInterpolator(samples: samples) else { return nil }
+        guard let interpolator = DiveInterpolatorCache.shared.interpolator(for: samples) else { return nil }
         return interpolator.reading(at: sync.watchTime(forVideoTime: videoTime))
+    }
+}
+
+/// 1.8 (item 05): the preview reads the dive on every redraw (15 times a second while the
+/// video plays, in the stage, the floating and the docked preview). It used to sort and
+/// check all samples each time; now the interpolator of the samples read last is kept and
+/// reused while the same samples array is shown. A changed array (another dive, other
+/// manual nodes) is a different buffer and builds a new one, so nothing stale is read.
+final class DiveInterpolatorCache: @unchecked Sendable {
+    static let shared = DiveInterpolatorCache()
+
+    private let lock = NSLock()
+    /// Kept alive so its buffer (and so its identity) cannot be reused while cached.
+    private var samples: [DiveSample] = []
+    private var interpolator: DiveDataInterpolator?
+
+    func interpolator(for samples: [DiveSample]) -> DiveDataInterpolator? {
+        lock.lock()
+        defer { lock.unlock() }
+        if !samples.isEmpty, samples.count == self.samples.count, Self.sameBuffer(samples, self.samples) {
+            return interpolator
+        }
+        let built = try? DiveDataInterpolator(samples: samples)
+        self.samples = samples
+        interpolator = built
+        return built
+    }
+
+    private static func sameBuffer(_ a: [DiveSample], _ b: [DiveSample]) -> Bool {
+        a.withUnsafeBufferPointer { pa in b.withUnsafeBufferPointer { pb in pa.baseAddress == pb.baseAddress } }
     }
 }
 
