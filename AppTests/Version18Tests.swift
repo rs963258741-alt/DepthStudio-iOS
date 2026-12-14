@@ -498,7 +498,8 @@ final class Version18Tests: XCTestCase {
         }
         let fastest = speedTracks.textValues.compactMap { Double($0.split(separator: " ").first ?? "") }.max() ?? 0
         print("[check] garmin dive \(dive.number): \(compared) moments, video speed = preview speed, fastest \(fastest) m/s")
-        XCTAssertGreaterThan(compared, 100)
+        // The video keeps only the moments the shown value changes (58 in this 84 s dive).
+        XCTAssertGreaterThan(compared, 30)
         // Forward, back, jumping: the same reading for the same time.
         let order = [10.0, 20, 30, 40, 30, 20, 10, 45.5, 3.2, 45.5, 20]
         let readings = order.map { DiveStageView.reading(samples: samples, sync: sync, videoTime: $0) }
