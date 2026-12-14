@@ -148,15 +148,18 @@ final class EarlyTurnUITests: XCTestCase {
         bringIntoView(gauge, in: app, top: 140)
         gauge.tap()
         let mirror = app.switches["gauge.mirror"]
-        bringIntoView(mirror, in: app, top: 140)
         XCTAssertTrue(mirror.waitForExistence(timeout: 5), "03 gauge options")
+        // Below where the docked preview can be (02 is just above 03).
+        bringIntoView(mirror, in: app, top: 470)
         XCTAssertFalse(app.textFields["gauge.earlyTurn"].exists, "03 has no Early Turn field")
         mirror.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(mirror.value as? String, "1")
         XCTAssertTrue(value(gauge).contains("鏡像"), value(gauge))
         XCTAssertTrue(value(gauge).contains("宣告 30 m"), value(gauge))
         screenshot("early-turn-03-mirror", app)
+        bringIntoView(mirror, in: app, top: 470)
         mirror.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(mirror.value as? String, "0")
         XCTAssertEqual(value(declared), "30", "02 unchanged")
     }
 
