@@ -181,6 +181,20 @@ final class PerformanceMeasurementTests: XCTestCase {
                 }
                 frames.append(Self.seconds(clock.now - frameStart) / 30)
                 graphs.append(graph / 30)
+                if run == 0 {
+                    // A whole pass over the video at its frame rate, without and with the image
+                    // cache of 1.8: how many HUD images are drawn and the time per frame.
+                    for caches in [false, true] {
+                        let pass = HUDOverlayRenderer(root: hud)
+                        pass.cachesImages = caches
+                        let passStart = clock.now
+                        let frameCount = Int(material.seconds * 30)
+                        for index in 0..<frameCount { _ = pass.overlay(at: Double(index) / 30) }
+                        print(String(format: "[perf] HUD images %@ (cache %@): %d frames, %d drawn, %.1f ms per frame (image only)",
+                                     material.name, caches ? "on" : "off", frameCount, pass.drawCount,
+                                     Self.seconds(clock.now - passStart) / Double(frameCount) * 1000))
+                    }
+                }
 
                 // The whole export, with the peak memory while it runs.
                 var peak = Self.footprintMB()

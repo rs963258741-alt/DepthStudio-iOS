@@ -18,12 +18,38 @@ final class HUDOverlayRenderer {
     private let itemOpacity: CGFloat
     private var items: [Item] = []
 
+    /// 1.8 (item 05): images of values seen before (speed and temperature repeat, depths come
+    /// back on the way up), so a value that returns is not drawn again. Keyed by everything
+    /// the image depends on (the texts and on/off parts shown); bounded, oldest out first.
+    final class ImageCache {
+        static let limit = 24
+        private var images: [String: CIImage] = [:]
+        private var order: [String] = []
+
+        subscript(key: String) -> CIImage? { images[key] }
+
+        func store(_ image: CIImage?, for key: String) {
+            guard let image else { return }
+            if images[key] == nil { order.append(key) }
+            images[key] = image
+            while order.count > Self.limit { images[order.removeFirst()] = nil }
+        }
+
+        var count: Int { images.count }
+    }
+
+    /// Images drawn (not taken from a cache) since the renderer was made, for the perf test.
+    private(set) var drawCount = 0
+    /// Off only to measure the cache against the 1.7 behaviour in the same build.
+    var cachesImages = true
+
     private final class Sprite {
         let layer: CALayer
         let tracks: HUDLayerTracks
         var texts: [(layer: CATextLayer, tracks: HUDLayerTracks)] = []
         var key: String?
         var image: CIImage?
+        let cache = ImageCache()
         var reference = CGPoint.zero
         var hasReference = false
         init(layer: CALayer, tracks: HUDLayerTracks) { self.layer = layer; self.tracks = tracks }
@@ -37,6 +63,7 @@ final class HUDOverlayRenderer {
         var sprites: [Sprite] = []
         var key: String?
         var image: CIImage?
+        let cache = ImageCache()
         init(layer: CALayer) {
             self.layer = layer
             visibility = HUDLayerTracks.existing(on: layer)
@@ -139,10 +166,16 @@ final class HUDOverlayRenderer {
         }
         let key = parts.joined(separator: "\u{1F}")
         if key == item.key { return item.image }
+        item.key = key
+        if cachesImages, let cached = item.cache[key] {
+            item.image = cached
+            return cached
+        }
         for sprite in item.sprites { sprite.layer.isHidden = true }
         item.image = render(item.layer)
         for sprite in item.sprites { sprite.layer.isHidden = false }
-        item.key = key
+        item.cache.store(item.image, for: key)
+        drawCount += 1
         return item.image
     }
 
@@ -162,8 +195,14 @@ final class HUDOverlayRenderer {
         }
         let key = parts.joined(separator: "\u{1F}")
         if sprite.image == nil || key != sprite.key {
-            sprite.image = render(sprite.layer)
             sprite.key = key
+            if cachesImages, let cached = sprite.cache[key] {
+                sprite.image = cached
+            } else {
+                sprite.image = render(sprite.layer)
+                sprite.cache.store(sprite.image, for: key)
+                drawCount += 1
+            }
         }
         guard let image = sprite.image else { return nil }
         guard let position = sprite.tracks.position(at: time) else { return image }

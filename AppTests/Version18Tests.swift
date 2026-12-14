@@ -423,4 +423,40 @@ final class Version18Tests: XCTestCase {
                                name: "gauge-\(mirrored ? "mirrored" : "normal")-early-turn-preview-vs-export.png")
         }
     }
+
+    // MARK: 05 Export: cached HUD images
+
+    /// A value that comes back (the same depth on the way up, the same speed) reuses its image;
+    /// every frame is the same as drawn from scratch.
+    @MainActor
+    func testCachedHUDImagesAreTheSameAsDrawnOnes() throws {
+        let size = CGSize(width: 720, height: 1280)
+        let samples = (0...40).map { index -> DiveSample in
+            let t = Double(index) * 0.25
+            return DiveSample(id: index, elapsedSeconds: t, depthMeters: 12 * sin(.pi * t / 10), temperatureCelsius: 28)
+        }
+        var settings = HUDSettings()
+        settings.setAllVisible(true)
+        func renderer(caches: Bool) -> HUDOverlayRenderer {
+            let hud = DiveVideoExporter.committedHUD {
+                DiveVideoExporter().makeHUDLayer(size: size, samples: samples, maximumDepth: 12, videoDuration: 10,
+                                                 sync: try! TimelineSync(offsetSeconds: 0),
+                                                 settings: DiveExportSettings(hudSettings: settings))
+            }
+            let renderer = HUDOverlayRenderer(root: hud)
+            renderer.cachesImages = caches
+            return renderer
+        }
+        let cached = renderer(caches: true), fresh = renderer(caches: false)
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: size))
+        // Down and back up: 2.0 s and 8.0 s show the same depth.
+        for time in [2.0, 5.0, 8.0, 2.0, 5.0, 9.5, 8.0] {
+            let a = try XCTUnwrap(cached.still(at: time, background: black))
+            let b = try XCTUnwrap(fresh.still(at: time, background: black))
+            let difference = PixelCompare.meanDifference(a, b, size: size)
+            XCTAssertLessThan(difference, 0.5, "frame at \(time) s")
+        }
+        print("[check] HUD images drawn: \(cached.drawCount) with the cache, \(fresh.drawCount) without")
+        XCTAssertLessThan(cached.drawCount, fresh.drawCount)
+    }
 }
