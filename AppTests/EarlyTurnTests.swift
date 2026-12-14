@@ -12,8 +12,13 @@ final class EarlyTurnTests: XCTestCase {
 
     /// A watch dive: down at 1 m/s to 20 m (0–20 s), 2 s at the bottom, up at 1 m/s (22–42 s),
     /// a sample every 0.5 s.
-    static let watchSamples: [DiveSample] = stride(from: 0.0, through: 42.0, by: 0.5).enumerated().map { index, t in
-        let depth = t <= 20 ? t : (t <= 22 ? 20 : max(0, 20 - (t - 22)))
+    static let watchSamples: [DiveSample] = Array(stride(from: 0.0, through: 42.0, by: 0.5)).enumerated().map { index, t in
+        watchSample(index, t)
+    }
+
+    static func watchSample(_ index: Int, _ t: Double) -> DiveSample {
+        let depth: Double
+        if t <= 20 { depth = t } else if t <= 22 { depth = 20 } else { depth = max(0, 20 - (t - 22)) }
         return DiveSample(id: index, elapsedSeconds: t, depthMeters: depth, temperatureCelsius: 28)
     }
 
@@ -71,6 +76,12 @@ final class EarlyTurnTests: XCTestCase {
         }
     }
 
+    /// 0–3 s down to 20 m, 3–6 s up (the short watch dive of B3).
+    static func shortDiveSample(_ index: Int, _ t: Double) -> DiveSample {
+        let depth: Double = t <= 3 ? 20.0 * t / 3.0 : 20.0 * (6.0 - t) / 3.0
+        return DiveSample(id: index, elapsedSeconds: t, depthMeters: depth, temperatureCelsius: 28)
+    }
+
     static func black(_ size: CGSize = CGSize(width: 720, height: 1280)) -> CIImage {
         CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: size))
     }
@@ -111,8 +122,9 @@ final class EarlyTurnTests: XCTestCase {
         XCTAssertEqual(gauge.hiddenLabelDepth, 30, "its scale label is replaced by 「宣告 30 m」")
 
         let settings = Self.gaugeOnly()
-        for (time, depth, shows, what) in [(12.0, 12.0, false, "12 m going down"), (20.0, 20.0, true, "20 m (the turn)"),
-                                           (34.0, 8.0, true, "8 m going up")] {
+        let moments: [(Double, Double, Bool, String)] = [(12.0, 12.0, false, "12 m going down"), (20.0, 20.0, true, "20 m (the turn)"),
+                                                         (34.0, 8.0, true, "8 m going up")]
+        for (time, depth, shows, what) in moments {
             let reading = try XCTUnwrap(DiveStageView.reading(samples: samples, sync: sync, videoTime: time))
             XCTAssertEqual(reading.depthMeters, depth, accuracy: 1e-9, "the pointer follows the log at \(what)")
             XCTAssertEqual(plan.showsTurn(at: reading), shows, what)
@@ -266,7 +278,9 @@ final class EarlyTurnTests: XCTestCase {
             let range = try XCTUnwrap(groups.first)
             print("[turn] B1 nodes 10/\(Int(bottom))/55: video shows the mark \(range)")
             let renderer = HUDOverlayRenderer(root: hud)
-            for (time, shows) in [(bottom - frame, false), (bottom, true), (bottom + 10, true), (30.0, bottom <= 30)] {
+            let beforeTurn: Double = bottom - frame
+            let checks: [(Double, Bool)] = [(beforeTurn, false), (bottom, true), (bottom + 10, true), (30.0, bottom <= 30)]
+            for (time, shows) in checks {
                 let reading = DiveStageView.reading(samples: record.samples, sync: profile.sync, videoTime: time)
                 XCTAssertEqual(plan.showsTurn(at: reading), shows, "preview at \(time) s")
                 XCTAssertEqual(range.contains(time), shows, "video at \(time) s")
@@ -290,7 +304,8 @@ final class EarlyTurnTests: XCTestCase {
         let turn = try XCTUnwrap(plan.turnLogTime)
         let settings = Self.gaugeOnly(mirrored: true)
         var state = DiveSyncState()
-        for (mode, delay) in [(DiveSyncMode.smart, 0.0), (.advanced, 5.0), (.manual, -3.5), (.manual, 12.3)] {
+        let modes: [(DiveSyncMode, Double)] = [(.smart, 0.0), (.advanced, 5.0), (.manual, -3.5), (.manual, 12.3)]
+        for (mode, delay) in modes {
             state.select(mode)
             state.setDelay(delay)
             let sync = state.timelineSync
@@ -299,7 +314,8 @@ final class EarlyTurnTests: XCTestCase {
             let range = try XCTUnwrap(Self.shownGroups(in: hud).first)
             XCTAssertEqual(range.lowerBound, turnVideo, accuracy: 1e-5, "\(mode) delay \(delay)")
             // Forward, a jump into the ascent, back before the turn, and the turn again.
-            for time in [turnVideo - 2, turnVideo - 0.1, turnVideo, turnVideo + 8, turnVideo - 5, turnVideo + 15, turnVideo - 0.05] {
+            let offsets: [Double] = [-2, -0.1, 0, 8, -5, 15, -0.05]
+            for time in offsets.map({ turnVideo + $0 }) {
                 let reading = DiveStageView.reading(samples: samples, sync: sync, videoTime: time)
                 let expected = time >= turnVideo - 1e-9 && reading != nil
                 XCTAssertEqual(plan.showsTurn(at: reading), expected, "\(mode) delay \(delay), preview at \(time)")
@@ -336,8 +352,8 @@ final class EarlyTurnTests: XCTestCase {
         try await TestVideoFactory.makeVideo(url: source, size: size, duration: 7)
 
         // Watch: 0–3 s down to 20 m, 3–6 s up; the video 0.5 s later; Early Turn 16 m → 2.9 s.
-        let watch = stride(from: 0.0, through: 6.0, by: 0.25).enumerated().map { index, t in
-            DiveSample(id: index, elapsedSeconds: t, depthMeters: t <= 3 ? 20 * t / 3 : 20 * (6 - t) / 3, temperatureCelsius: 28)
+        let watch: [DiveSample] = Array(stride(from: 0.0, through: 6.0, by: 0.25)).enumerated().map { index, t in
+            Self.shortDiveSample(index, t)
         }
         let watchPlan = Self.watchPlan(declared: "30", earlyTurn: "16", samples: watch)
         // Manual: 0.5 / 3.0 / 6.0 s, real 20 m, declared 30 m → the mark from 3.0 s.
@@ -362,7 +378,9 @@ final class EarlyTurnTests: XCTestCase {
             XCTAssertEqual(range.lowerBound, turnVideo, accuracy: 1e-4, name)
             let renderer = HUDOverlayRenderer(root: hud)
             let floatingSize = CGSize(width: 270, height: 480)
-            for (label, time, shows) in [("before", turnVideo - 0.4, false), ("turn", turnVideo + 0.1, true), ("ascent", 5.0, true)] {
+            let moments: [(String, Double, Bool)] = [("before", turnVideo - 0.4, false), ("turn", turnVideo + 0.1, true),
+                                                     ("ascent", 5.0, true)]
+            for (label, time, shows) in moments {
                 // MP4 frame vs the expected frame (source + HUD of that time).
                 let sourceImage = try await TestVideoFactory.frame(of: source, at: time, maximumSize: CGSize(width: 4000, height: 4000))
                 let exportedImage = try await TestVideoFactory.frame(of: result, at: time, maximumSize: CGSize(width: 4000, height: 4000))
@@ -392,7 +410,13 @@ final class EarlyTurnTests: XCTestCase {
                     XCTAssertEqual(f.center.x / floatingSize.width, v.center.x / size.width, accuracy: 0.015, "\(name) \(label): floating x")
                     XCTAssertEqual(f.center.y / floatingSize.height, v.center.y / size.height, accuracy: 0.015, "\(name) \(label): floating y")
                 }
-                print("[turn] B3 \(name) \(label) (\(String(format: "%.2f", time)) s): MP4 vs expected \(String(format: "%.2f", difference)), preview vs video HUD \(String(format: "%.2f", gaugeDifference)); yellow video \(videoYellow.map { "\($0.center)" } ?? "none"), main \(mainYellow.map { "\($0.center)" } ?? "none"), floating \(floatingYellow.map { "\($0.center)" } ?? "none"), MP4 \(mp4Yellow?.count ?? 0) px")
+                let where1: String = videoYellow.map { "\($0.center)" } ?? "none"
+                let where2: String = mainYellow.map { "\($0.center)" } ?? "none"
+                let where3: String = floatingYellow.map { "\($0.center)" } ?? "none"
+                let mp4Count: Int = mp4Yellow?.count ?? 0
+                let timeText = String(format: "%.2f", time), mp4Text = String(format: "%.2f", difference)
+                let hudText = String(format: "%.2f", gaugeDifference)
+                print("[turn] B3 \(name) \(label) (\(timeText) s): MP4 vs expected \(mp4Text), preview vs video HUD \(hudText); yellow video \(where1), main \(where2), floating \(where3), MP4 \(mp4Count) px")
                 TestArtifacts.save(TestArtifacts.sideBySide(UIImage(cgImage: main), UIImage(cgImage: exported), height: 1280),
                                    name: "early-turn-\(name)-\(label)-preview-vs-export.png")
             }
