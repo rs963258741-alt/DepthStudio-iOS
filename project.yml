@@ -29,6 +29,8 @@ targets:
       - path: LaunchScreen.storyboard
       - path: AtmosUDDFParser.swift
       - path: DiveSession.swift
+      - path: DiveManualNodes.swift
+      - path: ManualNodesPanel.swift
       - path: ContentView.swift
       - path: ModeSelectionView.swift
       - path: PoolModeView.swift

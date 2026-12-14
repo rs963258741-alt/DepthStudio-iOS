@@ -13,6 +13,7 @@ struct DiveStageView: View {
     @Binding var settings: HUDSettings
     @Binding var selectedHUDItem: String
     let isEditing: Bool
+    var hiddenIDs: Set<String> = []
 
     var body: some View {
         ZStack {
@@ -25,7 +26,8 @@ struct DiveStageView: View {
                 deviceName: deviceName,
                 settings: $settings,
                 selectedItem: $selectedHUDItem,
-                isEditing: isEditing
+                isEditing: isEditing,
+                hiddenIDs: hiddenIDs
             )
         }
     }
@@ -46,6 +48,7 @@ struct DiveFloatingPreview: View {
     let maximumDepth: Double
     let deviceName: String
     let settings: HUDSettings
+    var hiddenIDs: Set<String> = []
 
     var body: some View {
         ZStack {
@@ -64,7 +67,8 @@ struct DiveFloatingPreview: View {
                 deviceName: deviceName,
                 settings: .constant(settings),
                 selectedItem: .constant(""),
-                isEditing: false
+                isEditing: false,
+                hiddenIDs: hiddenIDs
             )
         }
     }

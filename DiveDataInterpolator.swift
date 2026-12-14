@@ -61,7 +61,7 @@ struct DiveDataInterpolator {
 
     private static func speeds(of samples: [DiveSample]) -> [Double] {
         let count = samples.count
-        return samples.indices.map { index in
+        return samples.indices.map { index -> Double in
             if let given = samples[index].verticalSpeedMetersPerSecond, given.isFinite { return given }
             guard count >= 2 else { return 0 }
             let t = samples[index].elapsedSeconds

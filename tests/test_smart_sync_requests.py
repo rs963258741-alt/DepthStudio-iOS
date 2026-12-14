@@ -25,7 +25,8 @@ class SyncCoreTests(unittest.TestCase):
     def test_one_sync_for_preview_floating_docked_and_export(self):
         # data time = video time − delay, mapped onto TimelineSync once.
         self.assertIn("(try? TimelineSync(offsetSeconds: -delay))", SYNC)
-        self.assertIn("private var currentSync: TimelineSync { syncState.timelineSync }", CONTENT)
+        # 1.8: the manual nodes (no watch) have their own mapping (video − t0); otherwise the sync.
+        self.assertIn("private var currentSync: TimelineSync { manualProfile?.sync ?? syncState.timelineSync }", CONTENT)
         self.assertEqual(CONTENT.count("sync: currentSync"), 3)   # stage, floating, docked
         self.assertIn("let sync = currentSync", CONTENT)          # export
         self.assertNotIn("TimelineSync(offsetSeconds: hudSettings.syncOffset)", CONTENT)

@@ -14,6 +14,9 @@ struct DiveHUDOverlay: View {
     @Binding var settings: HUDSettings
     @Binding var selectedItem: String
     let isEditing: Bool
+    /// Fields not shown whatever their switch says (1.8: 水溫 in the manual-node mode, which
+    /// has no temperature source).
+    var hiddenIDs: Set<String> = []
 
     @State private var dragOrigins: [String: HUDPoint] = [:]
     @State private var liveDrag: HUDLiveDrag?
@@ -31,7 +34,7 @@ struct DiveHUDOverlay: View {
                 }
 
                 ForEach(HUDItemDefinition.drawOrder) { definition in
-                    if (settings.visibility[definition.id] ?? true)
+                    if (settings.visibility[definition.id] ?? true) && !hiddenIDs.contains(definition.id)
                         && (!HUDItemDefinition.liveIDs.contains(definition.id) || reading != nil) {
                         let point = position(of: definition.id) ?? HUDPoint(x: 50, y: 50)
                         let transform = settings.transforms[definition.id] ?? HUDTransform()

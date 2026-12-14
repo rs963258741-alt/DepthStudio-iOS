@@ -155,4 +155,257 @@ final class Version18Tests: XCTestCase {
             }
         }
     }
+
+    // MARK: 03 Manual depth nodes
+
+    private func nodes(_ depth: Double?, _ t0: Double?, _ t1: Double?, _ t2: Double?) -> DepthManualNodes {
+        DepthManualNodes(maximumDepth: depth, startTime: t0, bottomTime: t1, surfaceTime: t2)
+    }
+
+    /// The brief's 30 m example: 00:10, 00:30, 00:55 → 1.5, 1.2 and 1.3 m/s; moving the
+    /// deepest point to 00:35 gives 1.2, 1.5 and still 1.3 m/s, and 00:35 shows 30 m.
+    func testManualNodesThirtyMetreExample() throws {
+        let example = nodes(30, 10, 30, 55)
+        XCTAssertEqual(example.problems(videoDuration: 60), [])
+        let profile = try XCTUnwrap(example.profile(videoDuration: 60))
+        let speeds = profile.averageSpeeds
+        print("[check] manual 30 m 00:10/00:30/00:55: \(DiveAverageSpeeds.text(speeds.descent)), \(DiveAverageSpeeds.text(speeds.ascent)), \(DiveAverageSpeeds.text(speeds.overall))")
+        XCTAssertEqual(DiveAverageSpeeds.text(speeds.descent), "1.5 m/s")
+        XCTAssertEqual(DiveAverageSpeeds.text(speeds.ascent), "1.2 m/s")
+        XCTAssertEqual(DiveAverageSpeeds.text(speeds.overall), "1.3 m/s")
+        XCTAssertEqual(speeds.overall ?? 0, 60.0 / 45, accuracy: 1e-12, "full precision until shown")
+
+        // The HUD reads the profile like a watch log, through video − t0.
+        let record = profile.record
+        let interpolator = try DiveDataInterpolator(samples: record.samples)
+        func reading(_ video: Double) -> DiveReading? { interpolator.reading(at: profile.sync.watchTime(forVideoTime: video)) }
+        XCTAssertEqual(reading(10)?.depthMeters ?? -1, 0, accuracy: 1e-9)
+        XCTAssertEqual(reading(30)?.depthMeters ?? -1, 30, accuracy: 1e-9)
+        XCTAssertEqual(reading(55)?.depthMeters ?? -1, 0, accuracy: 1e-9)
+        XCTAssertNil(reading(9.9), "no reading before the descent")
+        XCTAssertNil(reading(55.1), "no reading after the surface")
+        XCTAssertEqual(HUDSpeedFormat.text(reading(30)?.verticalSpeedMetersPerSecond), "0.0 m/s", "0.0 at the turn")
+        XCTAssertEqual(reading(20)?.elapsedSeconds ?? -1, 10, accuracy: 1e-9, "dive time counts from the start of the descent")
+        XCTAssertEqual(record.maximumDepthMeters, 30)
+        XCTAssertTrue(record.samples.allSatisfy { $0.temperatureCelsius == nil }, "no temperature source")
+
+        // The speed changes (within ±10 % of each part's average) and is the same every time.
+        var lastText = ""
+        var changes = 0
+        for step in 1..<200 {
+            let t = 10 + Double(step) * 0.1
+            let v = try XCTUnwrap(profile.speed(atVideoTime: t))
+            if t < 30 { XCTAssertTrue((1.35 - 1e-9...1.65 + 1e-9).contains(v), "descent \(t): \(v)") }
+            if t > 30 { XCTAssertTrue((-1.32 - 1e-9 ... -1.08 + 1e-9).contains(v), "ascent \(t): \(v)") }
+            let text = HUDSpeedFormat.text(reading(t)?.verticalSpeedMetersPerSecond)
+            if text != lastText { changes += 1; lastText = text }
+            XCTAssertEqual(profile.speed(atVideoTime: t), profile.speed(atVideoTime: t))
+        }
+        XCTAssertGreaterThan(changes, 4, "the shown speed varies")
+        // Each part covers exactly D (the depth curve reaches the given depth and comes back).
+        XCTAssertEqual(profile.depth(atVideoTime: 30) ?? 0, 30, accuracy: 1e-12)
+        XCTAssertEqual(ManualDiveProfile.progress(1), 1, accuracy: 1e-12)
+
+        // Only the deepest point moves to 00:35.
+        let moved = try XCTUnwrap(nodes(30, 10, 35, 55).profile(videoDuration: 60))
+        XCTAssertEqual(DiveAverageSpeeds.text(moved.averageSpeeds.descent), "1.2 m/s")
+        XCTAssertEqual(DiveAverageSpeeds.text(moved.averageSpeeds.ascent), "1.5 m/s")
+        XCTAssertEqual(DiveAverageSpeeds.text(moved.averageSpeeds.overall), "1.3 m/s")
+        let movedReading = try DiveDataInterpolator(samples: moved.record.samples)
+            .reading(at: moved.sync.watchTime(forVideoTime: 35))
+        XCTAssertEqual(movedReading?.depthMeters ?? 0, 30, accuracy: 1e-9, "00:35 shows 30 m")
+    }
+
+    func testManualNodesRefuseInvalidValues() {
+        func fields(_ n: DepthManualNodes, _ duration: Double? = 60) -> Set<DepthManualNodes.Field> {
+            Set(n.problems(videoDuration: duration).map(\.field))
+        }
+        XCTAssertEqual(fields(nodes(nil, 10, 30, 55)), [.maximumDepth])
+        XCTAssertEqual(fields(nodes(0, 10, 30, 55)), [.maximumDepth])
+        XCTAssertEqual(fields(nodes(-5, 10, 30, 55)), [.maximumDepth])
+        XCTAssertEqual(fields(nodes(.nan, 10, 30, 55)), [.maximumDepth])
+        XCTAssertEqual(fields(nodes(.infinity, 10, 30, 55)), [.maximumDepth])
+        XCTAssertEqual(fields(nodes(30, nil, 30, 55)), [.start])
+        XCTAssertEqual(fields(nodes(30, 30, 30, 55)), [.bottom], "the same time twice")
+        XCTAssertEqual(fields(nodes(30, 35, 30, 55)), [.bottom], "reversed")
+        XCTAssertEqual(fields(nodes(30, 10, 30, 30)), [.surface])
+        XCTAssertEqual(fields(nodes(30, 10, 30, 61)), [.surface], "past the end of the video")
+        XCTAssertEqual(fields(nodes(30, -1, 30, 55)), [.start])
+        XCTAssertEqual(fields(nodes(30, 0, 30, 60)), [], "0 and the video's end are allowed")
+        XCTAssertNil(nodes(30, 10, 30, 61).profile(videoDuration: 60), "nothing is applied while a value is wrong")
+        XCTAssertNotNil(nodes(30, 10, 30, 61).profile(videoDuration: nil), "without a video only the order is checked")
+        XCTAssertEqual(DepthDataSource.manualReminder,
+                       "手動節點模式無須匯入手錶數據。HUD 的深度與速率僅依你輸入的最大深度和三個時間節點推算，可能與實際潛水情況有誤差。")
+    }
+
+    /// Watch logs: the same three averages from the log's own times; 「—」 without them.
+    func testAverageSpeedsFromAWatchLog() throws {
+        // Surface at 0 s, 20 m first reached at 16 s, stays to 20 s, surface at 40 s.
+        let times: [Double] = [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40]
+        let depths: [Double] = [0, 5, 10, 15, 20, 20, 15, 10, 5, 2, 0]
+        let samples = zip(times, depths).enumerated().map { DiveSample(id: $0, elapsedSeconds: $1.0, depthMeters: $1.1, temperatureCelsius: nil) }
+        let speeds = DiveAverageSpeeds(landmarks: DiveLogLandmarks(samples: samples))
+        XCTAssertEqual(speeds.descent ?? 0, 20.0 / 16, accuracy: 1e-12)
+        XCTAssertEqual(speeds.ascent ?? 0, 20.0 / 24, accuracy: 1e-12, "the stay at the bottom counts towards the ascent")
+        XCTAssertEqual(speeds.overall ?? 0, 40.0 / 40, accuracy: 1e-12)
+        // A log that starts below the surface has no start time.
+        let late = Array(samples.dropFirst(2))
+        let partial = DiveAverageSpeeds(landmarks: DiveLogLandmarks(samples: late))
+        XCTAssertEqual(DiveAverageSpeeds.text(partial.descent), "—")
+        XCTAssertEqual(DiveAverageSpeeds.text(partial.overall), "—")
+        XCTAssertNotEqual(DiveAverageSpeeds.text(partial.ascent), "—")
+        XCTAssertEqual(DiveAverageSpeeds.text(1.25), "1.3 m/s", "rounded half up at the end")
+
+        // The user's Garmin session, deepest dive.
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/garmin-apnea-session.fit")
+        let dives = DiveSessionSplitter.dives(in: try GarminFITParser().parse(fileURL: url))
+        for dive in dives where dive.maximumDepth > 20 {
+            let landmarks = DiveLogLandmarks(samples: dive.record.samples)
+            let s = DiveAverageSpeeds(landmarks: landmarks)
+            print("[check] garmin dive \(dive.number) averages: descent \(DiveAverageSpeeds.text(s.descent)), ascent \(DiveAverageSpeeds.text(s.ascent)), overall \(DiveAverageSpeeds.text(s.overall)) (D \(landmarks?.maximumDepth ?? 0) m, start \(landmarks?.descentStartTime.map { String($0) } ?? "—"), bottom \(landmarks?.firstMaximumTime ?? 0), surface \(landmarks?.surfaceTime.map { String($0) } ?? "—"))")
+            XCTAssertNotNil(s.ascent)
+        }
+    }
+
+    // MARK: 04 Floating preview sizes
+
+    func testFloatingPreviewHasThreeSizesThatFitTheScreen() {
+        let phone = CGSize(width: 393, height: 760)
+        for aspect in [9.0 / 16.0, 16.0 / 9.0, 1.0, 4.0 / 5.0] {
+            let sizes = FloatingPreviewSize.allCases.map {
+                FloatingPreviewPanel<EmptyView>.videoSize(aspect: CGFloat(aspect), size: $0, container: phone)
+            }
+            let base = FloatingPreviewPanel<EmptyView>.baseVideoSize(aspect: CGFloat(aspect))
+            print("[check] floating preview aspect \(aspect): \(sizes.map { "\(Int($0.width))×\(Int($0.height))" })")
+            XCTAssertEqual(sizes[0].width, base.width, accuracy: 1, "small is the size of 1.7")
+            XCTAssertEqual(sizes[1].width / sizes[0].width, 1.35, accuracy: 0.05)
+            XCTAssertEqual(sizes[2].width / sizes[0].width, 1.70, accuracy: 0.05)
+            XCTAssertLessThan(sizes[0].width, sizes[1].width)
+            XCTAssertLessThan(sizes[1].width, sizes[2].width)
+            for size in sizes {
+                XCTAssertEqual(size.width / size.height, CGFloat(aspect), accuracy: 0.02, "same shape")
+                XCTAssertLessThanOrEqual(size.width, phone.width - 16)
+            }
+        }
+        // A small (landscape phone) screen: all three shrink together and stay different.
+        let landscape = CGSize(width: 760, height: 360)
+        let tall = FloatingPreviewSize.allCases.map {
+            FloatingPreviewPanel<EmptyView>.videoSize(aspect: 9.0 / 16.0, size: $0, container: landscape)
+        }
+        XCTAssertLessThan(tall[0].height, tall[1].height)
+        XCTAssertLessThan(tall[1].height, tall[2].height)
+        XCTAssertLessThanOrEqual(tall[2].height, landscape.height * 0.75)
+    }
+
+    // MARK: 06 Depth gauge mirror and Early Turn
+
+    func testGaugeMirrorKeepsEverythingButSwapsSides() {
+        let normal = DepthGaugeGeometry(unit: 1080, maximumDepth: 30)
+        let mirrored = DepthGaugeGeometry(unit: 1080, maximumDepth: 30, mirrored: true)
+        let width = normal.size.width
+        XCTAssertEqual(mirrored.size, normal.size)
+        XCTAssertEqual(mirrored.panel.minX, width - normal.panel.maxX, accuracy: 1e-9)
+        XCTAssertEqual(mirrored.bar.midX, width - normal.bar.midX, accuracy: 1e-9)
+        XCTAssertEqual(mirrored.badgeCenterX, width - normal.badgeCenterX, accuracy: 1e-9)
+        XCTAssertEqual(mirrored.labelBoxX + mirrored.labelWidth, width - normal.labelX, accuracy: 1e-9, "labels end where they started")
+        XCTAssertGreaterThan(mirrored.badgeTipX, mirrored.bar.midX, "badges point at the bar from the right")
+        XCTAssertLessThan(normal.badgeTipX, normal.bar.midX)
+        for depth in [0.0, 10, 20, 30] { XCTAssertEqual(mirrored.y(forDepth: depth), normal.y(forDepth: depth), "depth still goes down") }
+        XCTAssertEqual(mirrored.badgeTextCenter.y, normal.badgeTextCenter.y)
+        XCTAssertEqual(mirrored.badgeTextCenter.x, mirrored.badgeWidth - normal.badgeTextCenter.x, accuracy: 1e-9)
+        XCTAssertFalse(HUDSettings().gaugeMirrored, "off by default")
+        XCTAssertNil(HUDSettings().earlyTurnDepth)
+    }
+
+    func testEarlyTurnMarkUsesTheGaugeScale() {
+        // Target 30 m, real maximum 20 m, typed 20 m.
+        let thirty = DepthGaugeGeometry(unit: 1080, maximumDepth: 30, earlyTurnDepth: 20)
+        XCTAssertEqual(thirty.earlyTurn, 20)
+        let fraction = (thirty.y(forDepth: 20) - thirty.scaleTop) / (thirty.scaleBottom - thirty.scaleTop)
+        XCTAssertEqual(fraction, 2.0 / 3.0, accuracy: 1e-9, "two thirds down a 0–30 m scale")
+        let twenty = DepthGaugeGeometry(unit: 1080, maximumDepth: 20, earlyTurnDepth: 20)
+        XCTAssertEqual(twenty.y(forDepth: 20), twenty.scaleBottom, accuracy: 1e-9, "the bottom of a 0–20 m scale")
+        // Invalid values are not drawn (and not moved).
+        for bad in [0.0, -3, .nan, .infinity, 20.5] {
+            XCTAssertNil(DepthGaugeGeometry(unit: 1080, maximumDepth: 20, earlyTurnDepth: bad).earlyTurn, "\(bad)")
+        }
+        XCTAssertNil(DepthGaugeGeometry(unit: 1080, maximumDepth: 20).earlyTurn, "empty: the gauge as before")
+        XCTAssertEqual(DepthGaugeGeometry(unit: 1080, maximumDepth: 20, earlyTurnDepth: 12.5).earlyTurn, 12.5, "decimals allowed")
+        XCTAssertEqual(DepthGaugeGeometry.earlyTurnText(20), "20 m")
+        XCTAssertEqual(DepthGaugeGeometry.earlyTurnText(12.5), "12.5 m")
+        // At the maximum depth the tag moves clear of the maximum badge and keeps a leader.
+        XCTAssertNotEqual(twenty.earlyTurnTagCenterY(depth: 20), twenty.y(forDepth: 20))
+        XCTAssertNotNil(twenty.earlyTurnLeader(depth: 20))
+        XCTAssertGreaterThanOrEqual(abs(twenty.earlyTurnTagCenterY(depth: 20) - twenty.y(forDepth: 20)), twenty.badgeHeight)
+        // Away from it, the tag points straight at its depth.
+        let shallow = DepthGaugeGeometry(unit: 1080, maximumDepth: 30, earlyTurnDepth: 10)
+        XCTAssertEqual(shallow.earlyTurnTagCenterY(depth: 10), shallow.y(forDepth: 10), accuracy: 1e-9)
+        XCTAssertNil(shallow.earlyTurnLeader(depth: 10))
+        // Mirroring keeps the depth.
+        let mirrored = DepthGaugeGeometry(unit: 1080, maximumDepth: 30, mirrored: true, earlyTurnDepth: 20)
+        XCTAssertEqual(mirrored.earlyTurnTagCenterY(depth: 20), thirty.earlyTurnTagCenterY(depth: 20))
+        // Old settings: not mirrored, no mark.
+        let old = try? JSONDecoder().decode(HUDSettings.self, from: Data(#"{"opacity":0.8}"#.utf8))
+        XCTAssertEqual(old?.gaugeMirrored, false)
+        XCTAssertNil(old?.earlyTurnDepth ?? nil)
+    }
+
+    private static func isYellow(_ r: Int, _ g: Int, _ b: Int, _ a: Int) -> Bool { r > 225 && g > 170 && b < 90 }
+
+    /// The mirrored gauge with an Early Turn mark looks the same in the preview and the video,
+    /// and the yellow tag is on the badge side (right when mirrored).
+    @MainActor
+    func testMirroredGaugeWithEarlyTurnPreviewMatchesTheExport() throws {
+        let size = CGSize(width: 720, height: 1280)
+        let samples = (0...12).map { index -> DiveSample in
+            let t = 0.5 + Double(index) * 0.25
+            return DiveSample(id: index, elapsedSeconds: t, depthMeters: 12 * sin(.pi * (t - 0.5) / 3), temperatureCelsius: 28)
+        }
+        for mirrored in [false, true] {
+            var settings = HUDSettings()
+            settings.setAllVisible(false)
+            settings.visibility["depthGauge"] = true
+            settings.opacity = 1
+            settings.gaugeMirrored = mirrored
+            settings.earlyTurnDepth = 8
+            let hud = DiveVideoExporter.committedHUD {
+                DiveVideoExporter().makeHUDLayer(size: size, samples: samples, maximumDepth: 12, videoDuration: 4,
+                                                 sync: try! TimelineSync(offsetSeconds: 0),
+                                                 settings: DiveExportSettings(hudSettings: settings))
+            }
+            let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: size))
+            let exported = try XCTUnwrap(HUDOverlayRenderer(root: hud).still(at: 1.0, background: black))
+            let reading = DiveStageView.reading(samples: samples, sync: try TimelineSync(offsetSeconds: 0), videoTime: 1.0)
+            let view = ZStack {
+                Color.black
+                DiveHUDOverlay(reading: reading, samples: samples, maximumDepth: 12, deviceName: "TEST",
+                               settings: .constant(settings), selectedItem: .constant(""), isEditing: false)
+            }
+            let shown = try XCTUnwrap(PreviewRenderer.image(view, size: size, scale: 1)?.cgImage)
+            let gauge = DepthGaugeGeometry(unit: HUDMetrics.unit(for: size), maximumDepth: 12)
+            let center = CGPoint(x: size.width * CGFloat(settings.positions["depthGauge"]!.x / 100),
+                                 y: size.height * CGFloat(settings.positions["depthGauge"]!.y / 100))
+            let scale = CGFloat(settings.fontScale)
+            let box = CGRect(x: center.x - gauge.size.width * scale / 2, y: center.y - gauge.size.height * scale / 2,
+                             width: gauge.size.width * scale, height: gauge.size.height * scale).insetBy(dx: -4, dy: -4)
+            let region = CGRect(x: box.minX / size.width, y: box.minY / size.height, width: box.width / size.width, height: box.height / size.height)
+            let difference = PixelCompare.meanDifference(shown, exported, size: size, region: region)
+            print("[check] gauge mirrored=\(mirrored) early turn 8 m: preview vs export \(difference)")
+            XCTAssertLessThan(difference, 12)
+            for (name, image) in [("preview", shown), ("export", exported)] {
+                let yellow = try XCTUnwrap(PixelCompare.box(image, region: box, where: Self.isYellow), "\(name) yellow mark")
+                let expectedY = box.minY + 4 + gauge.y(forDepth: 8) * scale
+                print("[check] gauge mirrored=\(mirrored) \(name): yellow centre \(yellow.center), depth line y \(expectedY)")
+                if mirrored {
+                    XCTAssertGreaterThan(yellow.center.x, center.x - gauge.size.width * scale * 0.1, "\(name): tag on the right")
+                } else {
+                    XCTAssertLessThan(yellow.center.x, center.x, "\(name): tag on the left")
+                }
+                XCTAssertEqual(yellow.center.y, expectedY, accuracy: gauge.badgeHeight * scale, "\(name): at 8 m")
+            }
+            TestArtifacts.save(TestArtifacts.sideBySide(UIImage(cgImage: shown), UIImage(cgImage: exported), height: 1280),
+                               name: "gauge-\(mirrored ? "mirrored" : "normal")-early-turn-preview-vs-export.png")
+        }
+    }
 }

@@ -428,8 +428,8 @@ struct OutputAspectPicker: View {
 }
 
 /// 「預覽影像」 sizes (1.8): small is the size of 1.7, medium and large are 1.35 and 1.70 times
-/// as wide (the same shape). When the screen cannot hold the large one, all three are scaled
-/// down together, so they stay three different sizes.
+/// as wide (the same shape). When the screen cannot hold the large one, medium and large are
+/// made smaller (and on a very small screen all three), so they stay three different sizes.
 enum FloatingPreviewSize: Int, CaseIterable, Identifiable {
     case small, medium, large
 
@@ -466,9 +466,10 @@ struct FloatingPreviewPanel<Content: View>: View {
     @State private var dragStart: CGPoint?
     @State private var liveOrigin: CGPoint?
 
-    private static let margin: CGFloat = 8
-    private static let barHeight: CGFloat = 30
-    private static let controlsHeight: CGFloat = 36
+    // (Computed: a generic type cannot have stored static properties.)
+    private static var margin: CGFloat { 8 }
+    private static var barHeight: CGFloat { 30 }
+    private static var controlsHeight: CGFloat { 36 }
 
     /// The size of 1.7 (small).
     static func baseVideoSize(aspect: CGFloat) -> CGSize {
@@ -479,12 +480,21 @@ struct FloatingPreviewPanel<Content: View>: View {
     /// The video's size for `size` in a screen area of `container`.
     static func videoSize(aspect: CGFloat, size: FloatingPreviewSize, container: CGSize) -> CGSize {
         let base = baseVideoSize(aspect: aspect)
-        let largest = FloatingPreviewSize.large.factor
         let availableWidth = max(80, container.width - 2 * margin)
         let availableHeight = max(80, container.height * 0.75 - barHeight - controlsHeight)
-        let fit = min(1, availableWidth / (base.width * largest), availableHeight / (base.height * largest))
-        let scale = size.factor * fit
-        return CGSize(width: (base.width * scale).rounded(), height: (base.height * scale).rounded())
+        // The largest factor that still fits the screen area.
+        let room = min(availableWidth / base.width, availableHeight / base.height)
+        let largest = FloatingPreviewSize.large.factor
+        let factor: CGFloat
+        if room >= largest {
+            factor = size.factor
+        } else if room >= 1.2 {
+            // Small stays; large takes the room there is; medium halfway.
+            factor = [1, 1 + (room - 1) / 2, room][size.rawValue]
+        } else {
+            factor = size.factor * room / largest
+        }
+        return CGSize(width: (base.width * factor).rounded(), height: (base.height * factor).rounded())
     }
 
     var body: some View {
@@ -504,9 +514,9 @@ struct FloatingPreviewPanel<Content: View>: View {
             .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(DepthStudioColors.cyan.opacity(0.7), lineWidth: 1))
             .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
-            .position(x: origin.x + panel.width / 2, y: origin.y + panel.height / 2)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("floatingPreview")
+            .position(x: origin.x + panel.width / 2, y: origin.y + panel.height / 2)
         }
     }
 
