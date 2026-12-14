@@ -522,20 +522,14 @@ struct FloatingPreviewPanel<Content: View>: View {
 
     private func topBar(panel: CGSize, container: CGSize, origin: CGPoint) -> some View {
         HStack(spacing: 4) {
-            ForEach(FloatingPreviewSize.allCases) { size in
-                Button { placement.size = size } label: {
-                    Text(size.title)
-                        .font(.caption2.weight(.bold))
-                        .frame(width: 24, height: 20)
-                        .foregroundStyle(placement.size == size ? Color.black : Color.white)
-                        .background(placement.size == size ? DepthStudioColors.cyan : Color.white.opacity(0.14),
-                                    in: RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("預覽影像尺寸 \(size.title)")
-                .accessibilityValue(placement.size == size ? "1" : "0")
-                .accessibilityIdentifier("floatingPreview.size.\(size.identifier)")
+            // A system segmented control: three small custom buttons in the moving window
+            // took taps one place off in the UI tests (小 selected 中).
+            Picker("預覽影像尺寸", selection: $placement.size) {
+                ForEach(FloatingPreviewSize.allCases) { size in Text(size.title).tag(size) }
             }
+            .pickerStyle(.segmented)
+            .frame(width: 96)
+            .accessibilityIdentifier("floatingPreview.size")
             // The empty part of the bar moves the window too.
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
