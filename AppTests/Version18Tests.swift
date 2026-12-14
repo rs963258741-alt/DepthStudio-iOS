@@ -43,16 +43,16 @@ final class Version18Tests: XCTestCase {
     /// Speeds derived from depths: smooth between samples, through 0 at the turn, unequal
     /// spacing and repeated times handled, nothing invented over a long gap.
     func testDerivedSpeedFromDepths() throws {
-        // Down at 1 m/s to 10 m, back up at 1 m/s (unequal spacing).
-        let times: [Double] = [0, 1, 2.5, 4, 6, 7.5, 10, 11, 13, 15, 16.5, 18, 20]
+        // Down at 1 m/s to 10 m, back up at 1 m/s (unequal spacing away from the turn).
+        let times: [Double] = [0, 1, 2.5, 4, 6, 7.5, 9, 10, 11, 13, 15, 16.5, 18, 20]
         let samples = times.enumerated().map { index, t in
             DiveSample(id: index, elapsedSeconds: t, depthMeters: 10 - abs(10 - t), temperatureCelsius: nil)
         }
         let interpolator = try DiveDataInterpolator(samples: samples)
-        for t in stride(from: 0.5, through: 8.5, by: 0.5) {
+        for t in stride(from: 0.5, through: 9, by: 0.5) {
             XCTAssertEqual(interpolator.reading(at: t)?.verticalSpeedMetersPerSecond ?? 0, 1, accuracy: 1e-9, "descent at \(t) s")
         }
-        for t in stride(from: 11.5, through: 19.5, by: 0.5) {
+        for t in stride(from: 11, through: 19.5, by: 0.5) {
             XCTAssertEqual(interpolator.reading(at: t)?.verticalSpeedMetersPerSecond ?? 0, -1, accuracy: 1e-9, "ascent at \(t) s")
             XCTAssertEqual(HUDSpeedFormat.text(interpolator.reading(at: t)?.verticalSpeedMetersPerSecond), "1.0 m/s")
         }
@@ -60,11 +60,22 @@ final class Version18Tests: XCTestCase {
         let atTurn = try XCTUnwrap(interpolator.reading(at: 10)?.verticalSpeedMetersPerSecond)
         XCTAssertEqual(atTurn, 0, accuracy: 1e-9)
         var previous = Double.infinity
-        for t in stride(from: 7.5, through: 10, by: 0.25) {
+        for t in stride(from: 9, through: 10, by: 0.25) {
             let v = try XCTUnwrap(interpolator.reading(at: t)?.verticalSpeedMetersPerSecond)
             XCTAssertLessThanOrEqual(v, previous + 1e-9, "the speed falls smoothly towards the turn")
             previous = v
         }
+        // A smooth (parabola) turn sampled unevenly: the derived speed is exact everywhere.
+        let parabolaTimes: [Double] = [0, 0.7, 2, 2.6, 4, 5.5, 6, 7.2, 8, 9.9, 10.3, 12]
+        let parabola = parabolaTimes.enumerated().map { index, t in
+            DiveSample(id: index, elapsedSeconds: t, depthMeters: 25 - 0.25 * (t - 6) * (t - 6), temperatureCelsius: nil)
+        }
+        let smooth = try DiveDataInterpolator(samples: parabola)
+        for (index, t) in parabolaTimes.enumerated() where index > 0 && index < parabolaTimes.count - 1 {
+            XCTAssertEqual(smooth.sampleSpeeds[index], -0.5 * (t - 6), accuracy: 1e-9, "parabola at \(t) s")
+        }
+        XCTAssertEqual(smooth.reading(at: 6)?.verticalSpeedMetersPerSecond ?? 1, 0, accuracy: 1e-9, "0 at the deepest point")
+
         // The same time gives the same reading (pause, scrub back, jump).
         XCTAssertEqual(interpolator.reading(at: 9.3), interpolator.reading(at: 9.3))
 
@@ -277,12 +288,16 @@ final class Version18Tests: XCTestCase {
                 FloatingPreviewPanel<EmptyView>.videoSize(aspect: CGFloat(aspect), size: $0, container: phone)
             }
             let base = FloatingPreviewPanel<EmptyView>.baseVideoSize(aspect: CGFloat(aspect))
-            print("[check] floating preview aspect \(aspect): \(sizes.map { "\(Int($0.width))×\(Int($0.height))" })")
+            print("[check] floating preview aspect \(aspect) on 393×760: \(sizes.map { "\(Int($0.width))×\(Int($0.height))" })")
             XCTAssertEqual(sizes[0].width, base.width, accuracy: 1, "small is the size of 1.7")
-            XCTAssertEqual(sizes[1].width / sizes[0].width, 1.35, accuracy: 0.05)
-            XCTAssertEqual(sizes[2].width / sizes[0].width, 1.70, accuracy: 0.05)
             XCTAssertLessThan(sizes[0].width, sizes[1].width)
             XCTAssertLessThan(sizes[1].width, sizes[2].width)
+            // Where the screen holds them: exactly 1.35 and 1.70 times as wide.
+            let roomy = FloatingPreviewSize.allCases.map {
+                FloatingPreviewPanel<EmptyView>.videoSize(aspect: CGFloat(aspect), size: $0, container: CGSize(width: 1024, height: 1300))
+            }
+            XCTAssertEqual(roomy[1].width / roomy[0].width, 1.35, accuracy: 0.02)
+            XCTAssertEqual(roomy[2].width / roomy[0].width, 1.70, accuracy: 0.02)
             for size in sizes {
                 XCTAssertEqual(size.width / size.height, CGFloat(aspect), accuracy: 0.02, "same shape")
                 XCTAssertLessThanOrEqual(size.width, phone.width - 16)

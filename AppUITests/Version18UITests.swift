@@ -73,11 +73,14 @@ final class Version18UITests: XCTestCase {
         let item = app.buttons["輸入時間…"]
         XCTAssertTrue(item.waitForExistence(timeout: 5))
         item.tap()
-        let entry = app.textFields["manual.timeEntry"]
+        let alert = app.alerts["輸入影片時間"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "time entry for \(node)")
+        let entry = alert.textFields.firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.tap()
         entry.typeText(text)
-        app.alerts.buttons["確定"].tap()
+        alert.buttons["確定"].tap()
+        XCTAssertFalse(alert.waitForExistence(timeout: 2))
     }
 
     // MARK: 03
@@ -170,13 +173,16 @@ final class Version18UITests: XCTestCase {
         // Three sizes, same shape.
         var widths: [CGFloat] = []
         for size in ["small", "medium", "large"] {
-            app.buttons["floatingPreview.size.\(size)"].tap()
+            let button = app.buttons["floatingPreview.size.\(size)"]
+            button.tap()
+            waitForValue(of: button, "value == %@", "1")
+            _ = XCTWaiter.wait(for: [XCTestExpectation(description: "layout")], timeout: 0.5)
             widths.append(floatingStage.frame.width)
             XCTAssertTrue(window.contains(panel.frame.insetBy(dx: 1, dy: 1)), "\(size) inside the screen")
         }
         print("[check] ui floating widths small/medium/large: \(widths)")
-        XCTAssertLessThan(widths[0], widths[1])
-        XCTAssertLessThan(widths[1], widths[2])
+        XCTAssertLessThan(widths[0], widths[1], "widths \(widths)")
+        XCTAssertLessThan(widths[1], widths[2], "widths \(widths)")
         app.buttons["floatingPreview.size.small"].tap()
 
         // Dragging the video moves the window; it stays inside the screen at every corner.

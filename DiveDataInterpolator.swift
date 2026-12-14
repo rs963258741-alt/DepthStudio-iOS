@@ -15,8 +15,8 @@ enum DiveInterpolationError: Error { case emptySamples, invalidSamples }
 /// for the same video time).
 ///
 /// Speed (1.8): each sample has a signed vertical speed — the source's own value when it
-/// gives one, otherwise derived from the depths around the sample (the depth change over
-/// the time between its neighbours, a central difference). Between two samples the signed
+/// gives one, otherwise derived from the depths around the sample (the slopes to its two
+/// neighbours, weighted for uneven spacing: exact for a smooth, parabola-shaped turn). Between two samples the signed
 /// speed is interpolated linearly in time, so it changes smoothly from frame to frame and
 /// passes through 0 at a turn instead of jumping from segment to segment. Across a gap of
 /// more than `maximumGap` seconds nothing is invented: the speed there is the plain depth
@@ -67,10 +67,24 @@ struct DiveDataInterpolator {
             let t = samples[index].elapsedSeconds
             let hasBefore = index > 0 && t - samples[index - 1].elapsedSeconds <= maximumGap
             let hasAfter = index + 1 < count && samples[index + 1].elapsedSeconds - t <= maximumGap
-            let a = hasBefore ? samples[index - 1] : samples[index]
-            let b = hasAfter ? samples[index + 1] : samples[index]
-            let span = b.elapsedSeconds - a.elapsedSeconds
-            return span > 0 ? (b.depthMeters - a.depthMeters) / span : 0
+            let here = samples[index]
+            switch (hasBefore, hasAfter) {
+            case (true, true):
+                // Uneven spacing: the slopes on both sides weighted by the other side's length
+                // (exact for a parabola, so a smooth turn reads 0 at its deepest point).
+                let a = samples[index - 1], b = samples[index + 1]
+                let h1 = here.elapsedSeconds - a.elapsedSeconds, h2 = b.elapsedSeconds - here.elapsedSeconds
+                let s1 = (here.depthMeters - a.depthMeters) / h1, s2 = (b.depthMeters - here.depthMeters) / h2
+                return (h2 * s1 + h1 * s2) / (h1 + h2)
+            case (true, false):
+                let a = samples[index - 1]
+                return (here.depthMeters - a.depthMeters) / (here.elapsedSeconds - a.elapsedSeconds)
+            case (false, true):
+                let b = samples[index + 1]
+                return (b.depthMeters - here.depthMeters) / (b.elapsedSeconds - here.elapsedSeconds)
+            case (false, false):
+                return 0
+            }
         }
     }
 
