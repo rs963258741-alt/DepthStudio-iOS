@@ -140,11 +140,14 @@ enum EarlyTurnRules {
 
 // MARK: - 02 fields
 
-/// One optional depth field (m) with its own error line.
+/// One optional depth field (m) with its own error line. The number pad has no return
+/// key, so 「完成」 closes it while the field is being edited (清除 otherwise).
 struct OptionalDepthField: View {
     let title: String
     @Binding var text: String
     let identifier: String
+
+    @FocusState private var editing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -155,10 +158,16 @@ struct OptionalDepthField: View {
                     .keyboardType(.decimalPad)
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 90)
+                    .focused($editing)
                     .accessibilityIdentifier(identifier)
                 Text("m").font(.caption.weight(.semibold)).foregroundStyle(DepthStudioColors.muted)
                 Spacer(minLength: 0)
-                if !text.isEmpty {
+                if editing {
+                    Button("完成") { editing = false }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.borderedProminent).tint(DepthStudioColors.cyan)
+                        .accessibilityIdentifier("\(identifier).done")
+                } else if !text.isEmpty {
                     Button("清除") { text = "" }
                         .font(.caption2)
                         .buttonStyle(.bordered).tint(DepthStudioColors.muted)

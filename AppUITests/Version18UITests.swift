@@ -149,7 +149,9 @@ final class Version18UITests: XCTestCase {
         watch.tap()
         XCTAssertTrue(any("summary.line", in: app).waitForExistence(timeout: 5), "the watch log's summary")
         XCTAssertTrue(any("sync.mode", in: app).exists, "the sync is back")
-        // Entering again asks again and keeps the values.
+        // Entering again asks again and keeps the values. (1.8.1: the watch view of 02 is
+        // taller, so the docked preview can cover the top; bring the button below it.)
+        bringIntoView(manual, in: app)
         manual.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["繼續"].tap()

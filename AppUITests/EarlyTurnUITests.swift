@@ -71,7 +71,15 @@ final class EarlyTurnUITests: XCTestCase {
         if clear.exists { clear.tap() }
         field.tap()
         field.typeText(text)
-        closeKeyboard(app)
+        let done = app.buttons["\(id).done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 3), "「完成」 while typing in \(id)")
+        done.tap()
+        XCTAssertTrue(waitForNoKeyboard(app), "the keyboard closes after 完成")
+    }
+
+    private func waitForNoKeyboard(_ app: XCUIApplication) -> Bool {
+        let closed = expectation(for: NSPredicate(format: "count == 0"), evaluatedWith: app.keyboards)
+        return XCTWaiter().wait(for: [closed], timeout: 3) == .completed
     }
 
     private func waitFor(_ element: XCUIElement, _ format: String, _ argument: String, timeout: TimeInterval = 5) {
@@ -151,6 +159,7 @@ final class EarlyTurnUITests: XCTestCase {
         XCTAssertTrue(mirror.waitForExistence(timeout: 5), "03 gauge options")
         // Below where the docked preview can be (02 is just above 03).
         bringIntoView(mirror, in: app, top: 470)
+        print("[ui-test] turn mirror frame \(mirror.frame), keyboards \(app.keyboards.count), hittable \(mirror.isHittable)")
         XCTAssertFalse(app.textFields["gauge.earlyTurn"].exists, "03 has no Early Turn field")
         mirror.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(mirror.value as? String, "1")
