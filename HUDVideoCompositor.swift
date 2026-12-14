@@ -22,7 +22,7 @@ final class HUDOverlayRenderer {
     /// back on the way up), so a value that returns is not drawn again. Keyed by everything
     /// the image depends on (the texts and on/off parts shown); bounded, oldest out first.
     final class ImageCache {
-        static let limit = 24
+        static let limit = 16
         private var images: [String: CIImage] = [:]
         private var order: [String] = []
 

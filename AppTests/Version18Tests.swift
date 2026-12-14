@@ -459,4 +459,134 @@ final class Version18Tests: XCTestCase {
         print("[check] HUD images drawn: \(cached.drawCount) with the cache, \(fresh.drawCount) without")
         XCTAssertLessThan(cached.drawCount, fresh.drawCount)
     }
+
+    // MARK: Round 2 (integration)
+
+    /// Every text layer's sampled values under `layer`.
+    private func sampledTexts(in layer: CALayer) -> [HUDLayerTracks] {
+        var found: [HUDLayerTracks] = []
+        if let tracks = HUDLayerTracks.existing(on: layer), tracks.hasText { found.append(tracks) }
+        for sublayer in layer.sublayers ?? [] { found += sampledTexts(in: sublayer) }
+        return found
+    }
+
+    /// 01 round 2: the user's Garmin dive (the deepest): the speed the video shows at each
+    /// moment is the speed the preview shows at that moment, never negative; reading forward,
+    /// back and jumping gives the same values.
+    @MainActor
+    func testGarminSpeedInTheVideoMatchesThePreview() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/garmin-apnea-session.fit")
+        let dives = DiveSessionSplitter.dives(in: try GarminFITParser().parse(fileURL: url))
+        let dive = dives[DiveSessionSplitter.defaultIndex(of: dives)]
+        let samples = dive.record.samples
+        let sync = try TimelineSync(offsetSeconds: 0)
+        let duration = dive.duration + 2
+        let hud = DiveVideoExporter.committedHUD {
+            DiveVideoExporter().makeHUDLayer(size: CGSize(width: 1080, height: 1920), samples: samples,
+                                             maximumDepth: dive.maximumDepth, videoDuration: duration, sync: sync,
+                                             settings: DiveExportSettings(hudSettings: HUDSettings()))
+        }
+        let speedTracks = try XCTUnwrap(sampledTexts(in: hud).first { $0.textValues.contains { $0.hasSuffix("m/s") } })
+        let spec = try XCTUnwrap(DiveVideoExporter.textSpec(for: "speedValue", maximumDepth: 40, deviceName: ""))
+        var compared = 0
+        for (time, shown) in zip(speedTracks.textStarts, speedTracks.textValues) where time > 0.05 && time < dive.duration - 0.05 {
+            XCTAssertFalse(shown.contains("-"), "no minus at \(time) s: \(shown)")
+            let preview = DiveStageView.reading(samples: samples, sync: sync, videoTime: time).flatMap { spec.live?($0) }
+            XCTAssertEqual(shown, preview, "video and preview at \(time) s")
+            compared += 1
+        }
+        let fastest = speedTracks.textValues.compactMap { Double($0.split(separator: " ").first ?? "") }.max() ?? 0
+        print("[check] garmin dive \(dive.number): \(compared) moments, video speed = preview speed, fastest \(fastest) m/s")
+        XCTAssertGreaterThan(compared, 100)
+        // Forward, back, jumping: the same reading for the same time.
+        let order = [10.0, 20, 30, 40, 30, 20, 10, 45.5, 3.2, 45.5, 20]
+        let readings = order.map { DiveStageView.reading(samples: samples, sync: sync, videoTime: $0) }
+        let fresh = try DiveDataInterpolator(samples: samples)
+        for (time, reading) in zip(order, readings) { XCTAssertEqual(reading, fresh.reading(at: time), "at \(time) s") }
+    }
+
+    /// 03 round 2: a video exported with manual nodes shows the worked-out dive (the
+    /// maximum depth at t1, the same frames as the preview's HUD) and no water temperature.
+    @MainActor
+    func testManualNodesExportShowsTheWorkedOutDive() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("manual-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("manual.mp4")
+        try await TestVideoFactory.makeVideo(url: source, size: CGSize(width: 720, height: 1280), duration: 4)
+        let profile = try XCTUnwrap(DepthManualNodes(maximumDepth: 12, startTime: 0.5, bottomTime: 2, surfaceTime: 3.5)
+            .profile(videoDuration: 4))
+        let record = ManualRecordCache.shared.record(for: profile)
+        var settings = HUDSettings()
+        settings.visibility["tempValue"] = false   // as ContentView does in the manual mode
+        let exportSettings = DiveExportSettings(hudSettings: settings, deviceName: record.computerModel ?? "")
+        let output = directory.appendingPathComponent("manual-out.mp4")
+        let result = try await ExportRecorder().run { progress, completion in
+            DiveVideoExporter().export(videoURL: source, samples: record.samples, maximumDepth: 12, sync: profile.sync,
+                                       settings: exportSettings, aspect: .original, outputURL: output,
+                                       progress: progress, completion: completion)
+        }
+        let hud = DiveVideoExporter().makeHUDLayer(size: CGSize(width: 720, height: 1280), samples: record.samples,
+                                                   maximumDepth: 12, videoDuration: 4, sync: profile.sync, settings: exportSettings)
+        XCTAssertFalse(sampledTexts(in: hud).contains { $0.textValues.contains { $0.hasSuffix("°") } }, "no temperature")
+        let depthTracks = try XCTUnwrap(sampledTexts(in: hud).first { $0.textValues.contains("12.0") })
+        XCTAssertEqual(depthTracks.text(at: 2.05), "12.0", "the maximum depth at t1 (the value sampled at 2.0 s)")
+        let renderer = HUDOverlayRenderer(root: hud)
+        for time in [1.0, 2.0, 3.0] {
+            let sourceImage = try await TestVideoFactory.frame(of: source, at: time, maximumSize: CGSize(width: 4000, height: 4000))
+            let exportedImage = try await TestVideoFactory.frame(of: result, at: time, maximumSize: CGSize(width: 4000, height: 4000))
+            let exported = try XCTUnwrap(exportedImage.cgImage)
+            let background = CIImage(cgImage: try XCTUnwrap(sourceImage.cgImage), options: [.colorSpace: NSNull()])
+            let expected = try XCTUnwrap(renderer.still(at: time, background: background, colorSpace: exported.colorSpace))
+            let difference = PixelCompare.meanDifference(expected, exported, size: CGSize(width: 360, height: 640))
+            print("[check] manual nodes export frame \(time) s vs expected HUD: \(difference)")
+            XCTAssertLessThan(difference, 5)
+            TestArtifacts.save(TestArtifacts.sideBySide(UIImage(cgImage: expected), UIImage(cgImage: exported), height: 640),
+                               name: "manual-nodes-\(time)s-expected-vs-exported.png")
+        }
+    }
+
+    /// 06 round 2: the mirrored gauge with an Early Turn mark, moved, scaled and rotated, is
+    /// the same in the preview and the export; old settings keep the plain gauge.
+    @MainActor
+    func testMovedScaledRotatedMirroredGaugeMatchesTheExport() throws {
+        let size = CGSize(width: 720, height: 1280)
+        let samples = (0...12).map { index -> DiveSample in
+            let t = 0.5 + Double(index) * 0.25
+            return DiveSample(id: index, elapsedSeconds: t, depthMeters: 12 * sin(.pi * (t - 0.5) / 3), temperatureCelsius: 28)
+        }
+        var settings = HUDSettings()
+        settings.setAllVisible(false)
+        settings.visibility["depthGauge"] = true
+        settings.opacity = 1
+        settings.gaugeMirrored = true
+        settings.earlyTurnDepth = 10
+        settings.positions["depthGauge"] = HUDPoint(x: 30, y: 55)
+        settings.transforms["depthGauge"] = HUDTransform(scale: 1.3, rotation: 90)
+        let hud = DiveVideoExporter.committedHUD {
+            DiveVideoExporter().makeHUDLayer(size: size, samples: samples, maximumDepth: 12, videoDuration: 4,
+                                             sync: try! TimelineSync(offsetSeconds: 0),
+                                             settings: DiveExportSettings(hudSettings: settings))
+        }
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: size))
+        let exported = try XCTUnwrap(HUDOverlayRenderer(root: hud).still(at: 2.0, background: black))
+        let reading = DiveStageView.reading(samples: samples, sync: try TimelineSync(offsetSeconds: 0), videoTime: 2.0)
+        let view = ZStack {
+            Color.black
+            DiveHUDOverlay(reading: reading, samples: samples, maximumDepth: 12, deviceName: "TEST",
+                           settings: .constant(settings), selectedItem: .constant(""), isEditing: false)
+        }
+        let shown = try XCTUnwrap(PreviewRenderer.image(view, size: size, scale: 1)?.cgImage)
+        let difference = PixelCompare.meanDifference(shown, exported, size: size)
+        print("[check] gauge moved/scaled 1.3/rotated 90°/mirrored/Early Turn 10 m: preview vs export \(difference)")
+        XCTAssertLessThan(difference, 4)
+        let previewYellow = try XCTUnwrap(PixelCompare.box(shown, where: Self.isYellow))
+        let exportYellow = try XCTUnwrap(PixelCompare.box(exported, where: Self.isYellow))
+        print("[check] rotated gauge yellow: preview \(previewYellow.center), export \(exportYellow.center)")
+        XCTAssertEqual(previewYellow.center.x, exportYellow.center.x, accuracy: 6)
+        XCTAssertEqual(previewYellow.center.y, exportYellow.center.y, accuracy: 6)
+        TestArtifacts.save(TestArtifacts.sideBySide(UIImage(cgImage: shown), UIImage(cgImage: exported), height: 1280),
+                           name: "gauge-rotated-mirrored-early-turn-preview-vs-export.png")
+    }
 }
