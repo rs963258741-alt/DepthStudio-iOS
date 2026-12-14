@@ -34,6 +34,13 @@
 - 泳池平潛速率：`PoolTimeline` 以 0.1 秒為單位的速率曲線，各段距離固定等於標記；`PoolMotionAnalyzer`（Vision 光流＋人體／顯著物偵測）提供 AI 形狀，否則為 ±0.22 m/s 內的模擬浮動。
 - `project.yml` 的 `sources:` 是**逐檔列出**。新增 Swift 檔／資源時必須同步加進去，否則不會被編譯。
 - 國家選項（1.7.1）：已移除「中華民國」與 `FlagROC` 圖檔（為了在中國大陸 App Store 上架）；舊設定的 `roc` 由 `mergingDefaults` 改為中華台北。網頁版對照基準不變。
+- 1.8（2026-12-14 報告書）：
+  - 即時速率：`DiveDataInterpolator` 每個樣本有帶正負號的速度（`DiveSample.verticalSpeedMetersPerSecond`，手動節點自帶；手錶紀錄由前後樣本斜率依間距加權推導，>10 秒的缺口不內插），樣本之間依時間線性內插；HUD 文字 `HUDSpeedFormat`（絕對值、十進位截至一位、無負零）。重複時間戳保留最後一筆（`normalized`）。
+  - 水溫：`WaterTemperature.celsius(_:units:)` 依檔案單位只換算一次（K、°F、°C）；FIT developer field 讀 units；不做固定補償。使用者 Garmin 檔本身是整數 29–30 °C（手錶感測器）。
+  - 深度手動節點：`DiveManualNodes.swift`（`DepthDataSource`、`DepthManualNodes` 驗證、`ManualDiveProfile` F(u)=u−0.10·sin(2πu)/(2π)、`DiveAverageSpeeds`）、`ManualNodesPanel.swift`（02 的手動節點編輯與三項平均速率 `AverageSpeedsRow`）。`ContentView.hudRecord`／`currentSync`：手動時為推算的 record 與 video−t₀；手錶紀錄與同步保留不動。手動模式隱藏水溫（`hiddenIDs`）。
+  - 浮動預覽：`FloatingPreviewPanel` 小／中／大（1.0／1.35／1.70，螢幕放不下時中大縮小）、拖曳影片或上方空白移動並限制在畫面內、自己的時間軸與播放鍵（同一個 PlaybackController）、HUD 不可操作；`FloatingPreviewPlacement` 存在畫面的 @State。
+  - 深度指示計：`HUDSettings.gaugeMirrored`、`earlyTurnDepth`（舊設定 decodeIfPresent → 關閉／無）；`DepthGaugeGeometry(mirrored:earlyTurnDepth:)` 預覽與輸出共用；`DepthGaugeOptionsEditor` 在 03 選取指示計時出現。
+  - 效能：`DiveInterpolatorCache`（預覽讀值重用同一陣列的 interpolator）、`ManualRecordCache`、PhotosPicker `preferredItemEncoding: .current`。量測：`AppTests/PerformanceMeasurementTests.swift`（`[perf]` 行）。`scripts/ci_test.sh` 的 console 也顯示 `[perf]`、`[check]`、`[round4]`、`[smart-sync]`。
 - 依賴：Garmin FIT Objective-C SDK（Swift Package，鎖定 revision）。
 - Bundle ID：`com.bananaflow.depthstudio`；最低 iOS 17；只支援 iPhone。
 - `index.html`、`sw.js`、`fit-import.js` 是網頁版 V8.18 的對照基準，**不要修改**（`tests/test_web_native_parity.py` 會檢查）。
