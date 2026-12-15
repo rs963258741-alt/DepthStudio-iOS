@@ -8,23 +8,18 @@ import CoreImage
 /// the performance test compares both in the same build, on the same machine). None of
 /// them changes the output: same size, frame rate, codec preset, HUD and checks.
 ///
-/// Measured on the CI simulator (ExportSpeedTests, DELIVERY-1.8.2.md) none gave a
-/// reproducible gain there (no real GPU, software encoder, three cores), so all are off by
-/// default and the person can turn them on together with 「加速輸出（實驗）」 to compare
-/// on an iPhone.
+/// None gave a reproducible gain, on the CI simulator (ExportSpeedTests, DELIVERY-1.8.2.md)
+/// or on the person's iPhone (4K, 1:52: about 3 minutes either way; the time is the 4K
+/// decoding and the highest-quality encoding), so all are off. 1.8.2's 「加速輸出（實驗）」
+/// toggle was removed in 1.8.3; the switches stay for the speed tests only.
 enum ExportTuning {
     static let defaultSkipsUnchangedHUD = false
     static let defaultPipelinesFrames = false
     static let defaultSurfaceBackedHUD = false
     static let defaultParallelHUD = false
 
-    /// 「加速輸出（實驗）」 (both modes): every switch on for the next export.
-    static let fastExportKey = "depthstudio.export.fast-experimental"
-
-    /// At the start of an export: the person's choice, or the defaults.
-    static func applyStoredChoice(_ store: UserDefaults = .standard) {
-        if store.bool(forKey: fastExportKey) { setAll(true) } else { restoreDefaults() }
-    }
+    /// 1.8.2's 「加速輸出（實驗）」 setting, no longer read (removed at launch, 1.8.3).
+    static let retiredFastExportKey = "depthstudio.export.fast-experimental"
 
     /// A frame whose HUD texts and on/off parts are the same as before (or were drawn
     /// before) touches no layer: no CATransaction, no text update, no displayIfNeeded.

@@ -7,8 +7,8 @@ import CoreImage
 /// used in the background (A2), and cancelling in every stage (A3).
 ///
 /// The 1.8.1 behaviour is the same build with the `ExportTuning` switches off (each switch
-/// restores the 1.8.1 code path; since the measurements this is also the app's default) and
-/// 「加速輸出（實驗）」 is every switch on, so both run on the same machine, in turns.
+/// restores the 1.8.1 code path, which is also the app's export) and "fast" is every switch
+/// on (1.8.2's 「加速輸出（實驗）」, removed in 1.8.3), so both run on the same machine, in turns.
 /// Lines start with "[speed]" (shown in the CI console).
 final class ExportSpeedTests: XCTestCase {
     private let work = FileManager.default.temporaryDirectory
@@ -112,7 +112,7 @@ final class ExportSpeedTests: XCTestCase {
     }
 
     private static let old = Config(name: "1.8.1", skip: false, pipe: false, surface: false, parallel: false)
-    /// 「加速輸出（實驗）」: every switch on (`ExportTuning.setAll(true)`).
+    /// Every switch on (`ExportTuning.setAll(true)`; 1.8.2's 「加速輸出（實驗）」).
     private static let new = Config(name: "fast", skip: true, pipe: true, surface: true, parallel: true)
     /// Every switch on (the image checks cover each code path, whatever the defaults are).
     private static let allOn = Config(name: "all switches", skip: true, pipe: true, surface: true, parallel: true)
