@@ -559,6 +559,8 @@ final class ExportJobManager {
                 default:
                     finish(id, phase: .cancelled("已取消輸出，沒有產生影片。可以重新輸出。"), success: false)
                 }
+            } else if let exportError = error as? DiveExportError, case .interrupted = exportError {
+                finish(id, phase: .interrupted("iOS 在 App 離開畫面時停止了影片編碼，沒有產生影片。請留在 App 內重新輸出。"), success: false)
             } else {
                 finish(id, phase: .failed("影片輸出失敗：\(error.localizedDescription)"), success: false)
             }

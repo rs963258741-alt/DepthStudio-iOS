@@ -32,6 +32,9 @@ enum DiveExportError: LocalizedError {
     case frameRateNotSupported(size: CGSize, framesPerSecond: Double, actual: Double?)
     /// The source cannot be read or exported on this device (codec, size or a damaged file).
     case unsupportedSource(String)
+    /// 1.8.2: iOS stopped the encoding (the app left the screen without a background task,
+    /// or another app took the media hardware).
+    case interrupted
 
     var errorDescription: String? {
         switch self {
@@ -53,6 +56,7 @@ enum DiveExportError: LocalizedError {
             }
             return "此裝置的編碼器不支援 \(target) 的影片輸出。請改用較小的版型或較低影格率的影片。"
         case .unsupportedSource(let message): return "無法輸出這部影片：\(message)"
+        case .interrupted: return "iOS 中斷了影片編碼（App 離開畫面，或其他 App 正在使用影片硬體）。"
         }
     }
 }
@@ -259,6 +263,8 @@ final class DiveVideoExporter {
             return DiveExportError.exportFailed("此裝置目前無法使用影片編碼器（\(nsError.localizedDescription)）。請關閉其他使用相機或影片的 App 後再試。")
         case .fileFormatNotRecognized, .operationNotSupportedForAsset, .contentIsNotAuthorized, .noLongerPlayable:
             return DiveExportError.unsupportedSource("影片格式不支援或檔案受保護（\(nsError.localizedDescription)）。")
+        case .operationInterrupted:
+            return DiveExportError.interrupted
         case .diskFull, .outOfMemory:
             return DiveExportError.exportFailed("裝置儲存空間或記憶體不足（\(nsError.localizedDescription)）。")
         default:

@@ -181,7 +181,8 @@ final class ExportJobUITests: XCTestCase {
         print("[job] leaving: end after coming back: \(end.stage) | \(end.result)")
         let done = end.stage == "影片已完成，可分享或另存。"
         let interrupted = end.stage == "輸出中斷，請重新輸出。"
-            && (end.result.contains("App 離開畫面超過系統允許的時間") || end.result.contains("系統已停止背景輸出"))
+            && (end.result.contains("App 離開畫面超過系統允許的時間") || end.result.contains("系統已停止背景輸出")
+                || end.result.contains("iOS 在 App 離開畫面時停止了影片編碼"))
         XCTAssertTrue(done || interrupted, "a clear end: \(end.stage) | \(end.result)")
         XCTAssertTrue(app.buttons["export.start"].isEnabled, "a new export can start")
         screenshot("export-after-leaving", app)

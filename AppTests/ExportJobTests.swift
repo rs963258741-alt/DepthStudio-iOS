@@ -1,5 +1,6 @@
 import XCTest
 import Photos
+import AVFoundation
 @testable import DepthStudio
 
 /// 1.8.2 (A3): the export job's life with the system's answers injected: background task
@@ -114,10 +115,13 @@ final class ExportJobTests: XCTestCase {
         var starts = 0
     }
 
-    private func manager(_ provider: FakeProvider, photos: FakePhotos = FakePhotos(.authorized), grace: FakeGrace = FakeGrace(),
-                         active: ActiveFlag = ActiveFlag()) -> ExportJobManager {
-        ExportJobManager(provider: provider, photos: photos, grace: grace, store: store, pendingDirectory: pending,
-                         exportDirectory: exports, isAppActive: { active.value })
+    private func manager(_ provider: FakeProvider, photos: FakePhotos? = nil, grace: FakeGrace? = nil,
+                         active: ActiveFlag? = nil) -> ExportJobManager {
+        // (Defaults made here: default arguments are not on the main actor.)
+        let active = active ?? ActiveFlag()
+        return ExportJobManager(provider: provider, photos: photos ?? FakePhotos(.authorized), grace: grace ?? FakeGrace(),
+                                store: store, pendingDirectory: pending, exportDirectory: exports,
+                                isAppActive: { active.value })
     }
 
     @discardableResult
@@ -348,6 +352,21 @@ final class ExportJobTests: XCTestCase {
         XCTAssertTrue(photos.saves.isEmpty)
         XCTAssertNil(ExportJobManager.loadRecord(from: store))
         XCTAssertNotNil(start(jobs, FakeRun()), "can export again")
+    }
+
+    func testEncoderInterruptedByIOSIsAnInterruption() async throws {
+        let interrupted = NSError(domain: AVFoundationErrorDomain, code: AVError.Code.operationInterrupted.rawValue)
+        guard case DiveExportError.interrupted? = DiveVideoExporter.describe(interrupted) as? DiveExportError else {
+            return XCTFail("AVError.operationInterrupted → DiveExportError.interrupted")
+        }
+        let jobs = manager(FakeProvider(.refuse("x")))
+        let run = FakeRun()
+        start(jobs, run)
+        run.completion?(.failure(DiveExportError.interrupted))
+        await settle()
+        guard case .interrupted(let message) = jobs.job?.phase else { return XCTFail("interrupted expected") }
+        print("[job] encoder interrupted by iOS: \(message)")
+        XCTAssertTrue(message.contains("請留在 App 內重新輸出"), message)
     }
 
     // MARK: Photos
