@@ -7,7 +7,7 @@ struct DepthStudioApp: App {
         if ProcessInfo.processInfo.arguments.contains("-uitest-reset") {
             let keys = [HUDSettings.storageKey, PoolHUDSettings.storageKey]
                 + Array(HUDSettings.presetKeys.values) + Array(PoolHUDSettings.presetKeys.values)
-                + [ExportJobManager.recordKey]
+                + [ExportJobManager.recordKey, ExportTuning.fastExportKey]
             for key in keys { UserDefaults.standard.removeObject(forKey: key) }
         }
         // 1.8.2: the export job manager follows the app's lifecycle from launch (GPU or CPU

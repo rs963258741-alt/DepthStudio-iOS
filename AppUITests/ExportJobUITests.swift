@@ -93,6 +93,14 @@ final class ExportJobUITests: XCTestCase {
         return (any("export.progressText", in: app).label, result.exists ? result.label : "")
     }
 
+    /// 「加速輸出（實驗）」 (1.8.2): shown in both modes, off by default.
+    private func fastToggle(in app: XCUIApplication) -> XCUIElement {
+        let toggle = app.switches["export.fast"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "加速輸出（實驗） is shown")
+        bringIntoView(toggle, in: app)
+        return toggle
+    }
+
     private func startExport(in app: XCUIApplication) -> XCUIElement {
         let button = app.buttons["export.start"]
         XCTAssertTrue(button.waitForExistence(timeout: 10))
@@ -109,6 +117,9 @@ final class ExportJobUITests: XCTestCase {
     func testDiveExportShowsStagesAndFinishes() {
         let app = launch()
         enter("深度潛水", in: app)
+        let fast = fastToggle(in: app)
+        print("[job] dive fast toggle value: \(String(describing: fast.value))")
+        XCTAssertEqual(fast.value as? String, "0", "加速輸出（實驗） is off by default")
         let button = startExport(in: app)
         let stage = any("export.progressText", in: app)
         XCTAssertTrue(stage.waitForExistence(timeout: 5))
@@ -155,10 +166,17 @@ final class ExportJobUITests: XCTestCase {
             print("[job] pool export ended before 取消輸出 could be pressed")
         }
         XCTAssertTrue(button.isEnabled)
+        // The second export with 「加速輸出（實驗）」 on (every speed switch in the app).
+        let fast = fastToggle(in: app)
+        XCTAssertEqual(fast.value as? String, "0", "off by default")
+        fast.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        if fast.value as? String != "1" { fast.switches.firstMatch.tap() }
+        print("[job] pool fast toggle after tap: \(String(describing: fast.value))")
+        XCTAssertEqual(fast.value as? String, "1", "加速輸出（實驗） turned on")
         bringIntoView(button, in: app)
         button.tap()
         let end = waitForEnd(app)
-        print("[job] pool second export end: \(end.stage) | \(end.result)")
+        print("[job] pool second export (fast) end: \(end.stage) | \(end.result)")
         XCTAssertEqual(end.stage, "影片已完成，可分享或另存。")
         screenshot("export-done-pool", app)
     }

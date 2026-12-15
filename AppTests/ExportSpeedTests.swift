@@ -6,8 +6,9 @@ import CoreImage
 /// 1.8.2: export speed (A1), output unchanged by the speed changes and by the CPU renderer
 /// used in the background (A2), and cancelling in every stage (A3).
 ///
-/// The 1.8.1 behaviour is the same build with the three `ExportTuning` switches off (each
-/// switch restores the 1.8.1 code path), so old and new run on the same machine, in turns.
+/// The 1.8.1 behaviour is the same build with the `ExportTuning` switches off (each switch
+/// restores the 1.8.1 code path; since the measurements this is also the app's default) and
+/// 「加速輸出（實驗）」 is every switch on, so both run on the same machine, in turns.
 /// Lines start with "[speed]" (shown in the CI console).
 final class ExportSpeedTests: XCTestCase {
     private let work = FileManager.default.temporaryDirectory
@@ -111,13 +112,11 @@ final class ExportSpeedTests: XCTestCase {
     }
 
     private static let old = Config(name: "1.8.1", skip: false, pipe: false, surface: false, parallel: false)
-    /// The app's settings (ExportTuning's defaults).
-    private static let new = Config(name: "1.8.2", skip: ExportTuning.defaultSkipsUnchangedHUD,
-                                    pipe: ExportTuning.defaultPipelinesFrames, surface: ExportTuning.defaultSurfaceBackedHUD,
-                                    parallel: ExportTuning.defaultParallelHUD)
+    /// 「加速輸出（實驗）」: every switch on (`ExportTuning.setAll(true)`).
+    private static let new = Config(name: "fast", skip: true, pipe: true, surface: true, parallel: true)
     /// Every switch on (the image checks cover each code path, whatever the defaults are).
     private static let allOn = Config(name: "all switches", skip: true, pipe: true, surface: true, parallel: true)
-    /// End to end: 1.8.1 and 1.8.2 in turns (ABBA), five runs each.
+    /// End to end: 1.8.1 path (the default) and the fast mode in turns (ABBA), five runs each.
     private static let configs = [old, new]
     private static let rounds = 5
     /// Compositor work only, one switch more at a time.
@@ -219,7 +218,7 @@ final class ExportSpeedTests: XCTestCase {
             let before = Self.median(times[Self.old.name] ?? [])
             let after = Self.median(times[Self.new.name] ?? [])
             if before > 0 {
-                let line = String(format: "[speed] RESULT %@: 1.8.1 %.2f s → 1.8.2 %.2f s, improvement %.1f%%",
+                let line = String(format: "[speed] RESULT %@: 1.8.1 path %.2f s → fast %.2f s, improvement %.1f%%",
                                   material.name, before, after, (before - after) / before * 100)
                 report.append(line)
             }
@@ -262,7 +261,7 @@ final class ExportSpeedTests: XCTestCase {
         ExportTuning.restoreDefaults()
         let before = Self.median(times[Self.old.name] ?? [])
         let after = Self.median(times[Self.new.name] ?? [])
-        print(String(format: "[speed] RESULT pool %@: 1.8.1 %.2f s (runs %@) → 1.8.2 %.2f s (runs %@), improvement %.1f%%",
+        print(String(format: "[speed] RESULT pool %@: 1.8.1 path %.2f s (runs %@) → fast %.2f s (runs %@), improvement %.1f%%",
                      material.name, before, (times[Self.old.name] ?? []).map { String(format: "%.2f", $0) }.joined(separator: "/"),
                      after, (times[Self.new.name] ?? []).map { String(format: "%.2f", $0) }.joined(separator: "/"),
                      before > 0 ? (before - after) / before * 100 : 0))

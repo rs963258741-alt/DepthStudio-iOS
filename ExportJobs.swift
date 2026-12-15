@@ -238,7 +238,7 @@ struct ContinuedProcessingProvider: ExportBackgroundProvider {
     nonisolated static func reason(_ error: Error) -> String {
         let code = (error as NSError).code
         switch code {
-        case 1: return "此裝置或目前的設定不提供背景作業（例如低耗電模式）"
+        case 1: return "此裝置或目前的設定不提供背景作業，例如低耗電模式"
         case 2: return "系統的背景作業已達上限"
         case 3: return "App 沒有背景作業的權限"
         default: return "系統目前無法立即接手背景作業"
@@ -400,6 +400,7 @@ final class ExportJobManager {
                         originalName: originalName, specText: specText, startedAt: now())
         saveRecord(.running)
         ExportRenderPolicy.shared.setBackgroundGPU(false)
+        ExportTuning.applyStoredChoice()
 
         // Until the system task runs: the short time iOS gives when the app leaves.
         current.graceID = grace.begin { [weak self] in self?.graceExpired(id) }
@@ -775,6 +776,30 @@ final class ExportJobManager {
         case .unsaved:
             guard exists else { clearRecord(); return }
             job = restored(.finished(.failed("上次輸出的影片尚未存入照片。")))
+        }
+    }
+}
+
+// MARK: - 加速輸出（實驗）(both modes)
+
+/// 1.8.2: turns the export speed switches on for the next exports (off by default: on the
+/// test machines they gave no reproducible gain; the person can compare on the iPhone with
+/// the 「耗時」 of the completion message). The picture, size, frame rate and checks are the same.
+struct FastExportToggle: View {
+    @AppStorage(ExportTuning.fastExportKey) private var isOn = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: $isOn) {
+                Text("加速輸出（實驗）").font(.subheadline.weight(.semibold))
+            }
+            .tint(DepthStudioColors.cyan)
+            .disabled(ExportJobManager.shared.isBusy)
+            .accessibilityIdentifier("export.fast")
+            Text("同時用多個核心繪製 HUD，並讓 GPU 繪製與下一格的準備重疊。畫質、尺寸、影格率與 HUD 都不變；尚未在 iPhone 實機確認是否較快，可比較完成訊息中的「耗時」。")
+                .font(.caption2).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .helpText()
         }
     }
 }

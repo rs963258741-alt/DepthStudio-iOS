@@ -4,16 +4,27 @@ import CoreImage
 
 // MARK: - Speed switches (1.8.2)
 
-/// 1.8.2 export speed changes. Each one is on in the app and can be turned off on its own
-/// (the performance test turns them off to compare with the 1.8.1 behaviour in the same
-/// build, on the same machine). None of them changes the output: same size, frame rate,
-/// codec preset, HUD and checks.
+/// 1.8.2 export speed changes, each with its own switch (all off = the 1.8.1 drawing path;
+/// the performance test compares both in the same build, on the same machine). None of
+/// them changes the output: same size, frame rate, codec preset, HUD and checks.
+///
+/// Measured on the CI simulator (ExportSpeedTests, DELIVERY-1.8.2.md) none gave a
+/// reproducible gain there (no real GPU, software encoder, three cores), so all are off by
+/// default and the person can turn them on together with 「加速輸出（實驗）」 to compare
+/// on an iPhone.
 enum ExportTuning {
-    /// The app's settings (measured in ExportSpeedTests; a switch that did not help stays off).
-    static let defaultSkipsUnchangedHUD = true
-    static let defaultPipelinesFrames = true
-    static let defaultSurfaceBackedHUD = true
-    static let defaultParallelHUD = true
+    static let defaultSkipsUnchangedHUD = false
+    static let defaultPipelinesFrames = false
+    static let defaultSurfaceBackedHUD = false
+    static let defaultParallelHUD = false
+
+    /// 「加速輸出（實驗）」 (both modes): every switch on for the next export.
+    static let fastExportKey = "depthstudio.export.fast-experimental"
+
+    /// At the start of an export: the person's choice, or the defaults.
+    static func applyStoredChoice(_ store: UserDefaults = .standard) {
+        if store.bool(forKey: fastExportKey) { setAll(true) } else { restoreDefaults() }
+    }
 
     /// A frame whose HUD texts and on/off parts are the same as before (or were drawn
     /// before) touches no layer: no CATransaction, no text update, no displayIfNeeded.

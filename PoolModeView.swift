@@ -684,6 +684,7 @@ struct PoolModeView: View {
                 .font(.caption2.weight(.semibold)).foregroundStyle(DepthStudioColors.muted)
                 .accessibilityIdentifier("export.keepsOriginal")
                 .helpText()
+            FastExportToggle()
 
             if exportJob != nil {
                 ExportJobStatusView(mode: .pool)

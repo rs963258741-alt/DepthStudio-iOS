@@ -626,11 +626,25 @@ final class HUDVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
         let timings = instruction.timings
 
         guard ExportTuning.pipelinesFrames else {
-            // 1.8.1: draw and wait here.
+            // Draw and wait here, as in 1.8.1; since 1.8.2 a drawing the GPU refused (the
+            // app leaving the screen during the frame) is drawn again by the CPU instead of
+            // leaving a wrong frame.
             let drawStart = DispatchTime.now().uptimeNanoseconds
-            (useGPU ? context : cpuContext).render(image, to: output, bounds: canvas, colorSpace: nil)
+            var usedCPU = !useGPU
+            do {
+                let destination = CIRenderDestination(pixelBuffer: output)
+                destination.colorSpace = nil
+                _ = try (useGPU ? context : cpuContext).startTask(toRender: image, from: canvas, to: destination, at: .zero)
+                    .waitUntilCompleted()
+            } catch {
+                guard useGPU, drawOnCPU(image, into: output, canvas: canvas, timings: timings) else {
+                    request.finish(with: HUDCompositorError.drawingFailed(error.localizedDescription))
+                    return
+                }
+                usedCPU = true
+            }
             timings?.addFrame(hud: hudSeconds, draw: Double(DispatchTime.now().uptimeNanoseconds - drawStart) / 1e9,
-                              cpu: !useGPU)
+                              cpu: usedCPU)
             request.finish(withComposedVideoFrame: output)
             return
         }
