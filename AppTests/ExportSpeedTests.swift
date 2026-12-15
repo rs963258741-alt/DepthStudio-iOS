@@ -179,7 +179,7 @@ final class ExportSpeedTests: XCTestCase {
                         }, output: output)
                         times[config.name, default: []].append(run.seconds)
                         peaks[config.name] = max(peaks[config.name] ?? 0, run.peakMB)
-                        print(String(format: "[speed] %@ %@ round %d: T3-T0 %.2f s, file %.1f MB, peak %.0f MB | %@",
+                        print(String(format: "[speed] %@ %@ round %ld: T3-T0 %.2f s, file %.1f MB, peak %.0f MB | %@",
                                      material.name, config.name, round, run.seconds, run.fileMB, run.peakMB, run.summary))
                         // Same picture whatever the switches (compared with the 1.8.1 output).
                         if config.name == Self.old.name, reference == nil {
@@ -198,7 +198,7 @@ final class ExportSpeedTests: XCTestCase {
             ExportTuning.setAll(true)
             for config in Self.configs {
                 let values = times[config.name] ?? []
-                print(String(format: "[speed] %@ %@: median %.2f s (runs %@), peak %.0f MB, failures %d/3",
+                print(String(format: "[speed] %@ %@: median %.2f s (runs %@), peak %.0f MB, failures %ld/3",
                              material.name, config.name, Self.median(values),
                              values.map { String(format: "%.2f", $0) }.joined(separator: "/"),
                              peaks[config.name] ?? 0, failures[config.name] ?? 0))
@@ -237,7 +237,7 @@ final class ExportSpeedTests: XCTestCase {
                                                    outputURL: output, control: control, progress: progress, completion: completion)
                 }, output: output)
                 times[config.name, default: []].append(run.seconds)
-                print(String(format: "[speed] pool %@ %@ round %d: T3-T0 %.2f s, peak %.0f MB | %@",
+                print(String(format: "[speed] pool %@ %@ round %ld: T3-T0 %.2f s, peak %.0f MB | %@",
                              material.name, config.name, round, run.seconds, run.peakMB, run.summary))
                 if config.name == Self.old.name, reference == nil {
                     reference = output
@@ -305,7 +305,7 @@ final class ExportSpeedTests: XCTestCase {
                 total += difference
             }
             ExportTuning.setAll(true)
-            print(String(format: "[speed] HUD images %.0f×%.0f, 1.8.1 vs 1.8.2: mean %.4f, worst %.4f over %d times; drawn %d vs %d",
+            print(String(format: "[speed] HUD images %.0f×%.0f, 1.8.1 vs 1.8.2: mean %.4f, worst %.4f over %ld times; drawn %ld vs %ld",
                          size.width, size.height, total / Double(times.count), worst, times.count,
                          before.drawCount, after.drawCount))
             XCTAssertLessThan(worst, 0.5, "the HUD must look the same")
@@ -327,7 +327,7 @@ final class ExportSpeedTests: XCTestCase {
             worst = max(worst, PixelCompare.meanDifference(a, b, size: CGSize(width: 960, height: 540)))
         }
         ExportTuning.setAll(true)
-        print(String(format: "[speed] pool HUD images 1.8.1 vs 1.8.2: worst %.4f; drawn %d vs %d", worst, before.drawCount, after.drawCount))
+        print(String(format: "[speed] pool HUD images 1.8.1 vs 1.8.2: worst %.4f; drawn %ld vs %ld", worst, before.drawCount, after.drawCount))
         XCTAssertLessThan(worst, 0.5)
         XCTAssertEqual(before.drawCount, after.drawCount)
     }
@@ -364,8 +364,8 @@ final class ExportSpeedTests: XCTestCase {
                                                                                 videoDuration: 4, sync: sync, settings: settings))
         for time in [0.5, 2.0, 3.5] {
             let sourceFrame = try await TestVideoFactory.frame(of: source, at: time, maximumSize: CGSize(width: 4000, height: 4000))
-            let exported = try XCTUnwrap(try await TestVideoFactory.frame(of: cpuOutput, at: time,
-                                                                           maximumSize: CGSize(width: 4000, height: 4000)).cgImage)
+            let exportedFrame = try await TestVideoFactory.frame(of: cpuOutput, at: time, maximumSize: CGSize(width: 4000, height: 4000))
+            let exported = try XCTUnwrap(exportedFrame.cgImage)
             let background = CIImage(cgImage: try XCTUnwrap(sourceFrame.cgImage), options: [.colorSpace: NSNull()])
             let expected = try XCTUnwrap(renderer.still(at: time, background: background, colorSpace: exported.colorSpace))
             let difference = PixelCompare.meanDifference(expected, exported, size: CGSize(width: 360, height: 640))

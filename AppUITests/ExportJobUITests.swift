@@ -5,7 +5,7 @@ import XCTest
 /// Photos permission asked only in front, the result with its times, cancel, and leaving
 /// the app during an export ending in a clear state (never stuck). Lines start with "[job]".
 final class ExportJobUITests: XCTestCase {
-    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
     override func setUp() {
         super.setUp()

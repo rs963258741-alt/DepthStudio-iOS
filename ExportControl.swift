@@ -111,7 +111,7 @@ final class ExportTimings: @unchecked Sendable {
         defer { lock.unlock() }
         let stages = order.map { String(format: "%@ %.2f s", $0, marks[$0] ?? 0) }.joined(separator: ", ")
         guard frames > 0 else { return stages }
-        return stages + String(format: "; %d frames (%d CPU, %d GPU failures): HUD %.1f ms + draw %.1f ms per frame",
+        return stages + String(format: "; %ld frames (%ld CPU, %ld GPU failures): HUD %.1f ms + draw %.1f ms per frame",
                                frames, cpuFrames, gpuFailures, hudSeconds / Double(frames) * 1000,
                                drawSeconds / Double(frames) * 1000)
     }
