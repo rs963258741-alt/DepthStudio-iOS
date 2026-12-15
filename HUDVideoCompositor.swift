@@ -138,8 +138,10 @@ final class HUDOverlayRenderer {
     // MARK: 1.8.2: touch the layers only for a part that is drawn
 
     /// Same images as `updatingOverlay`: each item's (and moving part's) key is worked out
-    /// from its tracks alone; the layers are updated and committed only when an image has
-    /// to be drawn (a new key that is not in the cache).
+    /// from its tracks alone; the layers are updated only for a part that has to be drawn
+    /// (a new key that is not in the cache). The parts to draw are then rendered — at the
+    /// same time on several cores when `ExportTuning.parallelHUD` is on (each part is its
+    /// own layer subtree, so the images are the same as drawing them one after another).
     private func changedOverlay(at time: Double) -> CIImage {
         var transactionOpen = false
         let openTransaction = {
@@ -154,32 +156,66 @@ final class HUDOverlayRenderer {
                 CATransaction.flush()
             }
         }
-        var result = CIImage.empty()
+
+        // 1. Keys; texts and on/off parts of what has to be drawn (one thread: layer changes).
+        var shown: [(item: Item, sprites: [Sprite])] = []
+        var itemsToDraw: [Item] = []
+        var spritesToDraw: [Sprite] = []
         for item in items {
             guard item.visibility?.isVisible(at: time) ?? true else { continue }
-            if let image = changedStaticImage(of: item, at: time, open: openTransaction) {
-                result = image.composited(over: result)
+            if prepareStatic(item, at: time, open: openTransaction) { itemsToDraw.append(item) }
+            var sprites: [Sprite] = []
+            for sprite in item.sprites where sprite.tracks.isVisible(at: time) {
+                guard sprite.layer.superlayer != nil else { continue }
+                if prepareSprite(sprite, at: time, open: openTransaction) { spritesToDraw.append(sprite) }
+                sprites.append(sprite)
             }
-            for sprite in item.sprites {
-                guard sprite.tracks.isVisible(at: time),
-                      let image = changedSpriteImage(sprite, at: time, open: openTransaction) else { continue }
-                result = image.composited(over: result)
+            shown.append((item, sprites))
+        }
+
+        // 2. Draw: the items without their moving parts, then the moving parts.
+        if !itemsToDraw.isEmpty {
+            for item in itemsToDraw { for sprite in item.sprites { sprite.layer.isHidden = true } }
+            let images = renderAll(itemsToDraw.map(\.layer))
+            for item in itemsToDraw { for sprite in item.sprites { sprite.layer.isHidden = false } }
+            for (item, image) in zip(itemsToDraw, images) {
+                item.image = image
+                if let key = item.key { item.cache.store(image, for: key) }
+                drawCount += 1
+            }
+        }
+        if !spritesToDraw.isEmpty {
+            let images = renderAll(spritesToDraw.map(\.layer))
+            for (sprite, image) in zip(spritesToDraw, images) {
+                sprite.image = image
+                if let key = sprite.key { sprite.cache.store(image, for: key) }
+                drawCount += 1
+            }
+        }
+
+        // 3. Compose in the layers' order.
+        var result = CIImage.empty()
+        for (item, sprites) in shown {
+            if let image = item.image { result = image.composited(over: result) }
+            for sprite in sprites {
+                if let image = placedSprite(sprite, at: time) { result = image.composited(over: result) }
             }
         }
         return result
     }
 
-    private func changedStaticImage(of item: Item, at time: Double, open: () -> Void) -> CIImage? {
+    /// True when the item has to be drawn (its texts and toggles are then set on its layers).
+    private func prepareStatic(_ item: Item, at time: Double, open: () -> Void) -> Bool {
         var parts: [String] = []
         parts.reserveCapacity(item.texts.count + item.toggles.count)
         for entry in item.texts { parts.append(entry.tracks.text(at: time) ?? "") }
         for entry in item.toggles { parts.append(entry.tracks.isVisible(at: time) ? "1" : "0") }
         let key = parts.joined(separator: "\u{1F}")
-        if key == item.key { return item.image }
+        if key == item.key { return false }
         item.key = key
         if cachesImages, let cached = item.cache[key] {
             item.image = cached
-            return cached
+            return false
         }
         open()
         for (index, entry) in item.texts.enumerated() {
@@ -189,42 +225,51 @@ final class HUDOverlayRenderer {
         for (index, entry) in item.toggles.enumerated() {
             entry.layer.isHidden = parts[item.texts.count + index] != "1"
         }
-        for sprite in item.sprites { sprite.layer.isHidden = true }
-        item.image = render(item.layer)
-        for sprite in item.sprites { sprite.layer.isHidden = false }
-        item.cache.store(item.image, for: key)
-        drawCount += 1
-        return item.image
+        return true
     }
 
-    private func changedSpriteImage(_ sprite: Sprite, at time: Double, open: () -> Void) -> CIImage? {
-        guard let parent = sprite.layer.superlayer else { return nil }
+    /// True when the moving part has to be drawn (its texts are then set).
+    private func prepareSprite(_ sprite: Sprite, at time: Double, open: () -> Void) -> Bool {
+        guard let parent = sprite.layer.superlayer else { return false }
         if !sprite.hasReference {
             sprite.reference = root.convert(sprite.layer.position, from: parent)
             sprite.hasReference = true
         }
         let values = sprite.texts.map { $0.tracks.text(at: time) ?? "" }
         let key = values.joined(separator: "\u{1F}")
-        if sprite.image == nil || key != sprite.key {
-            sprite.key = key
-            if cachesImages, let cached = sprite.cache[key] {
-                sprite.image = cached
-            } else {
-                open()
-                for (index, entry) in sprite.texts.enumerated() {
-                    entry.tracks.show(values[index], on: entry.layer)
-                    entry.layer.displayIfNeeded()
-                }
-                sprite.image = render(sprite.layer)
-                sprite.cache.store(sprite.image, for: key)
-                drawCount += 1
-            }
+        guard sprite.image == nil || key != sprite.key else { return false }
+        sprite.key = key
+        if cachesImages, let cached = sprite.cache[key] {
+            sprite.image = cached
+            return false
         }
-        guard let image = sprite.image else { return nil }
+        open()
+        for (index, entry) in sprite.texts.enumerated() {
+            entry.tracks.show(values[index], on: entry.layer)
+            entry.layer.displayIfNeeded()
+        }
+        return true
+    }
+
+    /// The moving part's image shifted to its position at `time`.
+    private func placedSprite(_ sprite: Sprite, at time: Double) -> CIImage? {
+        guard let image = sprite.image, let parent = sprite.layer.superlayer else { return nil }
         guard let position = sprite.tracks.position(at: time) else { return image }
         let now = root.convert(position, from: parent)
         return image.transformed(by: CGAffineTransform(translationX: now.x - sprite.reference.x,
                                                        y: -(now.y - sprite.reference.y)))
+    }
+
+    private final class Slot: @unchecked Sendable { var image: CIImage? }
+
+    /// Renders each layer (separate subtrees of the HUD); in parallel when switched on.
+    private func renderAll(_ layers: [CALayer]) -> [CIImage?] {
+        guard ExportTuning.parallelHUD, layers.count > 1 else { return layers.map { render($0) } }
+        let slots = layers.map { _ in Slot() }
+        DispatchQueue.concurrentPerform(iterations: layers.count) { index in
+            autoreleasepool { slots[index].image = render(layers[index]) }
+        }
+        return slots.map(\.image)
     }
 
     // MARK: 1.8.1: every text layer updated on every frame
@@ -536,6 +581,7 @@ final class HUDVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        (request.videoCompositionInstruction as? HUDCompositionInstruction)?.timings?.frameStarted()
         lock.lock()
         let requestGeneration = generation
         lock.unlock()

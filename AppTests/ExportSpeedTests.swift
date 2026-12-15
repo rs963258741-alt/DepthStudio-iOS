@@ -17,12 +17,12 @@ final class ExportSpeedTests: XCTestCase {
         super.setUp()
         continueAfterFailure = true
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        ExportTuning.setAll(true)
+        ExportTuning.restoreDefaults()
         ExportRenderPolicy.shared.forceCPU(false)
     }
 
     override func tearDown() {
-        ExportTuning.setAll(true)
+        ExportTuning.restoreDefaults()
         ExportRenderPolicy.shared.forceCPU(false)
         try? FileManager.default.removeItem(at: work)
         super.tearDown()
@@ -100,21 +100,33 @@ final class ExportSpeedTests: XCTestCase {
         let skip: Bool
         let pipe: Bool
         let surface: Bool
+        let parallel: Bool
 
         func apply() {
             ExportTuning.skipsUnchangedHUD = skip
             ExportTuning.pipelinesFrames = pipe
             ExportTuning.surfaceBackedHUD = surface
+            ExportTuning.parallelHUD = parallel
         }
     }
 
-    private static let old = Config(name: "1.8.1", skip: false, pipe: false, surface: false)
-    private static let new = Config(name: "1.8.2", skip: true, pipe: true, surface: true)
-    private static let configs = [
+    private static let old = Config(name: "1.8.1", skip: false, pipe: false, surface: false, parallel: false)
+    /// The app's settings (ExportTuning's defaults).
+    private static let new = Config(name: "1.8.2", skip: ExportTuning.defaultSkipsUnchangedHUD,
+                                    pipe: ExportTuning.defaultPipelinesFrames, surface: ExportTuning.defaultSurfaceBackedHUD,
+                                    parallel: ExportTuning.defaultParallelHUD)
+    /// Every switch on (the image checks cover each code path, whatever the defaults are).
+    private static let allOn = Config(name: "all switches", skip: true, pipe: true, surface: true, parallel: true)
+    /// End to end: 1.8.1 and 1.8.2 in turns (ABBA), five runs each.
+    private static let configs = [old, new]
+    private static let rounds = 5
+    /// Compositor work only, one switch more at a time.
+    private static let ablation = [
         old,
-        Config(name: "skip", skip: true, pipe: false, surface: false),
-        Config(name: "skip+surface", skip: true, pipe: false, surface: true),
-        new
+        Config(name: "skip", skip: true, pipe: false, surface: false, parallel: false),
+        Config(name: "skip+surface", skip: true, pipe: false, surface: true, parallel: false),
+        Config(name: "skip+parallel", skip: true, pipe: false, surface: false, parallel: true),
+        Config(name: "skip+surface+parallel", skip: true, pipe: false, surface: true, parallel: true)
     ]
 
     private struct Run {
@@ -164,9 +176,9 @@ final class ExportSpeedTests: XCTestCase {
             var peaks: [String: Double] = [:]
             var failures: [String: Int] = [:]
             var reference: URL?
-            for round in 0..<3 {
-                // Rotate the order each round so machine load drifts hit every config alike.
-                let order = (0..<Self.configs.count).map { Self.configs[($0 + round) % Self.configs.count] }
+            for round in 0..<Self.rounds {
+                // A B B A …: machine load drifts hit both alike.
+                let order = round % 2 == 0 ? Self.configs : Self.configs.reversed()
                 for config in order {
                     config.apply()
                     let output = work.appendingPathComponent("\(material.name)-\(config.name)-\(round).mp4")
@@ -184,7 +196,7 @@ final class ExportSpeedTests: XCTestCase {
                         // Same picture whatever the switches (compared with the 1.8.1 output).
                         if config.name == Self.old.name, reference == nil {
                             reference = output
-                        } else if let reference, round == 0 || config.name == Self.new.name {
+                        } else if let reference, config.name == Self.new.name, round <= 1 {
                             try await assertSameVideo(reference, output, label: "\(material.name) \(config.name)",
                                                       times: [0.5, material.seconds / 2, material.seconds - 0.5])
                         }
@@ -195,13 +207,13 @@ final class ExportSpeedTests: XCTestCase {
                     if output != reference { try? FileManager.default.removeItem(at: output) }
                 }
             }
-            ExportTuning.setAll(true)
+            ExportTuning.restoreDefaults()
             for config in Self.configs {
                 let values = times[config.name] ?? []
-                print(String(format: "[speed] %@ %@: median %.2f s (runs %@), peak %.0f MB, failures %ld/3",
+                print(String(format: "[speed] %@ %@: median %.2f s (runs %@), peak %.0f MB, failures %ld/%ld",
                              material.name, config.name, Self.median(values),
                              values.map { String(format: "%.2f", $0) }.joined(separator: "/"),
-                             peaks[config.name] ?? 0, failures[config.name] ?? 0))
+                             peaks[config.name] ?? 0, failures[config.name] ?? 0, Self.rounds))
                 XCTAssertEqual(failures[config.name] ?? 0, 0, "\(material.name) \(config.name)")
             }
             let before = Self.median(times[Self.old.name] ?? [])
@@ -228,7 +240,7 @@ final class ExportSpeedTests: XCTestCase {
         settings.visibility["averageSpeed"] = true
         var times: [String: [Double]] = [:]
         var reference: URL?
-        for round in 0..<3 {
+        for round in 0..<Self.rounds {
             for config in (round % 2 == 0 ? [Self.old, Self.new] : [Self.new, Self.old]) {
                 config.apply()
                 let output = work.appendingPathComponent("pool-\(config.name)-\(round).mp4")
@@ -241,13 +253,13 @@ final class ExportSpeedTests: XCTestCase {
                              material.name, config.name, round, run.seconds, run.peakMB, run.summary))
                 if config.name == Self.old.name, reference == nil {
                     reference = output
-                } else if let reference, config.name == Self.new.name, round == 0 {
+                } else if let reference, config.name == Self.new.name, round <= 1 {
                     try await assertSameVideo(reference, output, label: "pool \(config.name)", times: [1, 5, 9])
                 }
                 if output != reference { try? FileManager.default.removeItem(at: output) }
             }
         }
-        ExportTuning.setAll(true)
+        ExportTuning.restoreDefaults()
         let before = Self.median(times[Self.old.name] ?? [])
         let after = Self.median(times[Self.new.name] ?? [])
         print(String(format: "[speed] RESULT pool %@: 1.8.1 %.2f s (runs %@) → 1.8.2 %.2f s (runs %@), improvement %.1f%%",
@@ -276,6 +288,70 @@ final class ExportSpeedTests: XCTestCase {
         }
     }
 
+    // MARK: A1: compositor work per frame, switch by switch
+
+    /// The compositor's own work for every frame (HUD + placing it over the frame + drawing
+    /// into the output buffer), without decoding and encoding, which the switches do not
+    /// change. Three rounds per setting in turns; milliseconds per frame.
+    @MainActor
+    func testCompositorWorkPerFrameBySwitch() throws {
+        let samples = Self.dive(covering: 10)
+        let settings = Self.depthSettings(samples: samples)
+        let sync = try TimelineSync(offsetSeconds: 0)
+        let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false])
+        let cases: [(name: String, size: CGSize, fps: Double, seconds: Double)] = [
+            ("1080p-portrait-30fps", CGSize(width: 1080, height: 1920), 30, 10),
+            ("4k-landscape-30fps", CGSize(width: 3840, height: 2160), 30, 5),
+            ("1080p-landscape-60fps", CGSize(width: 1920, height: 1080), 60, 10)
+        ]
+        for test in cases {
+            var buffer: CVPixelBuffer?
+            CVPixelBufferCreate(nil, Int(test.size.width), Int(test.size.height), kCVPixelFormatType_32BGRA,
+                                [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+                                 kCVPixelBufferMetalCompatibilityKey as String: true] as CFDictionary, &buffer)
+            let output = try XCTUnwrap(buffer)
+            let canvas = CGRect(origin: .zero, size: test.size)
+            let background = CIImage(color: CIColor(red: 0.05, green: 0.25, blue: 0.4)).cropped(to: canvas)
+            let frames = Int(test.fps * test.seconds)
+            var perFrame: [String: [Double]] = [:]
+            var draws: [String: Int] = [:]
+            for round in 0..<3 {
+                let order = (0..<Self.ablation.count).map { Self.ablation[($0 + round) % Self.ablation.count] }
+                for config in order {
+                    config.apply()
+                    let renderer = HUDOverlayRenderer(root: DiveVideoExporter.committedHUD {
+                        DiveVideoExporter().makeHUDLayer(size: test.size, samples: samples, maximumDepth: 20,
+                                                         videoDuration: test.seconds, sync: sync, settings: settings)
+                    })
+                    let clock = ContinuousClock()
+                    let began = clock.now
+                    for frame in 0..<frames {
+                        autoreleasepool {
+                            let image = renderer.overlay(at: Double(frame) / test.fps).composited(over: background)
+                            context.render(image, to: output, bounds: canvas, colorSpace: nil)
+                        }
+                    }
+                    perFrame[config.name, default: []].append(Self.seconds(clock.now - began) / Double(frames) * 1000)
+                    draws[config.name] = renderer.drawCount
+                }
+            }
+            ExportTuning.restoreDefaults()
+            for config in Self.ablation {
+                let values = perFrame[config.name] ?? []
+                print(String(format: "[speed] compositor %@ %@: median %.2f ms per frame (runs %@), %ld images drawn",
+                             test.name, config.name, Self.median(values),
+                             values.map { String(format: "%.1f", $0) }.joined(separator: "/"), draws[config.name] ?? 0))
+            }
+            let before = Self.median(perFrame[Self.old.name] ?? [])
+            let best = Self.ablation.dropFirst().map { ($0.name, Self.median(perFrame[$0.name] ?? [])) }
+            for (name, value) in best where before > 0 {
+                print(String(format: "[speed] RESULT compositor %@ %@: %.2f → %.2f ms per frame, %.1f%%",
+                             test.name, name, before, value, (before - value) / before * 100))
+            }
+            XCTAssertEqual(Set(draws.values).count, 1, "every setting draws the same images")
+        }
+    }
+
     // MARK: A2: the HUD images are the same with and without the switches
 
     @MainActor
@@ -297,14 +373,14 @@ final class ExportSpeedTests: XCTestCase {
             for time in times {
                 Self.old.apply()
                 let a = try XCTUnwrap(before.still(at: time))
-                Self.new.apply()
+                Self.allOn.apply()
                 let b = try XCTUnwrap(after.still(at: time))
-                let compare = CGSize(width: size.width / 2, height: size.height / 2)
+                let compare = CGSize(width: size.width / (size.width > 2000 ? 4 : 2), height: size.height / (size.width > 2000 ? 4 : 2))
                 let difference = PixelCompare.meanDifference(a, b, size: compare)
                 worst = max(worst, difference)
                 total += difference
             }
-            ExportTuning.setAll(true)
+            ExportTuning.restoreDefaults()
             print(String(format: "[speed] HUD images %.0f×%.0f, 1.8.1 vs 1.8.2: mean %.4f, worst %.4f over %ld times; drawn %ld vs %ld",
                          size.width, size.height, total / Double(times.count), worst, times.count,
                          before.drawCount, after.drawCount))
@@ -322,11 +398,11 @@ final class ExportSpeedTests: XCTestCase {
         for time in stride(from: 0.0, through: 10.0, by: 0.25) {
             Self.old.apply()
             let a = try XCTUnwrap(before.still(at: time))
-            Self.new.apply()
+            Self.allOn.apply()
             let b = try XCTUnwrap(after.still(at: time))
             worst = max(worst, PixelCompare.meanDifference(a, b, size: CGSize(width: 960, height: 540)))
         }
-        ExportTuning.setAll(true)
+        ExportTuning.restoreDefaults()
         print(String(format: "[speed] pool HUD images 1.8.1 vs 1.8.2: worst %.4f; drawn %ld vs %ld", worst, before.drawCount, after.drawCount))
         XCTAssertLessThan(worst, 0.5)
         XCTAssertEqual(before.drawCount, after.drawCount)

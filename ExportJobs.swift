@@ -343,6 +343,8 @@ final class ExportJobManager {
         var graceID: Int?
         var stopReason: StopReason?
         var ended = false
+        /// setTaskCompleted is called once (the system's stop, or the end).
+        var taskCompleted = false
         init(id: UUID, control: ExportControl) { self.id = id; self.control = control }
     }
 
@@ -538,8 +540,10 @@ final class ExportJobManager {
             try? FileManager.default.removeItem(at: url)
             exportEnded(id, .failure(CancellationError()))
         case .success(let url):
+            // Worked out first: `job?.x = f(job)` reads `job` while writing it (a crash).
+            let checkedAfter = job.map { now().timeIntervalSince($0.startedAt) }
             job?.outputURL = url
-            job?.checkedAfter = job.map { now().timeIntervalSince($0.startedAt) }
+            job?.checkedAfter = checkedAfter
             ExportNaming.recordExport(at: url, originalName: job?.originalName)
             job?.phase = .saving
             saveRecord(.saving)
@@ -581,7 +585,13 @@ final class ExportJobManager {
             current.control.cancel()
         }
         // The task ends now (the export follows as soon as it has stopped).
-        current.task?.complete(success: false)
+        completeTask(current, success: false)
+    }
+
+    private func completeTask(_ current: Running, success: Bool) {
+        guard let task = current.task, !current.taskCompleted else { return }
+        current.taskCompleted = true
+        task.complete(success: success)
     }
 
     /// The short UIKit time ran out (the system did not take the task and the app stayed away).
@@ -681,9 +691,9 @@ final class ExportJobManager {
         if case .finished = phase {} else { clearRecord() }
         guard let current = running, current.id == id, !current.ended else { return }
         current.ended = true
-        if let task = current.task {
+        if let task = current.task, !current.taskCompleted {
             task.update(fraction: 1, subtitle: Self.subtitle(for: phase))
-            task.complete(success: success)
+            completeTask(current, success: success)
         }
         if let graceID = current.graceID {
             current.graceID = nil
@@ -693,7 +703,7 @@ final class ExportJobManager {
     }
 
     private func updateTask() {
-        guard let current = running, !current.ended, let task = current.task, let job else { return }
+        guard let current = running, !current.ended, !current.taskCompleted, let task = current.task, let job else { return }
         task.update(fraction: Self.fraction(of: job.phase), subtitle: Self.subtitle(for: job.phase))
     }
 

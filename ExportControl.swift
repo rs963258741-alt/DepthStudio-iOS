@@ -9,25 +9,43 @@ import CoreImage
 /// build, on the same machine). None of them changes the output: same size, frame rate,
 /// codec preset, HUD and checks.
 enum ExportTuning {
+    /// The app's settings (measured in ExportSpeedTests; a switch that did not help stays off).
+    static let defaultSkipsUnchangedHUD = true
+    static let defaultPipelinesFrames = true
+    static let defaultSurfaceBackedHUD = true
+    static let defaultParallelHUD = true
+
     /// A frame whose HUD texts and on/off parts are the same as before (or were drawn
     /// before) touches no layer: no CATransaction, no text update, no displayIfNeeded.
     /// Off = 1.8.1: every text layer of every item was updated and committed on every frame.
-    static var skipsUnchangedHUD = true
+    static var skipsUnchangedHUD = defaultSkipsUnchangedHUD
     /// The GPU draws a frame while the compositor prepares the next frame's HUD.
     /// Off = 1.8.1: each frame waited for its drawing before the next one started.
-    static var pipelinesFrames = true
+    static var pipelinesFrames = defaultPipelinesFrames
     /// HUD images are drawn into IOSurface-backed pixel buffers that the GPU reads in place.
     /// Off = 1.8.1: CGImages, which Core Image uploads again for every frame.
-    static var surfaceBackedHUD = true
+    static var surfaceBackedHUD = defaultSurfaceBackedHUD
+    /// The HUD parts that change in a frame are drawn at the same time on several CPU cores
+    /// (each part is its own layer subtree; the images are the same). Needs skipsUnchangedHUD.
+    /// Off = one after another, as in 1.8.1.
+    static var parallelHUD = defaultParallelHUD
+
+    static func restoreDefaults() {
+        skipsUnchangedHUD = defaultSkipsUnchangedHUD
+        pipelinesFrames = defaultPipelinesFrames
+        surfaceBackedHUD = defaultSurfaceBackedHUD
+        parallelHUD = defaultParallelHUD
+    }
 
     static func setAll(_ on: Bool) {
         skipsUnchangedHUD = on
         pipelinesFrames = on
         surfaceBackedHUD = on
+        parallelHUD = on
     }
 
     static var label: String {
-        "skip=\(skipsUnchangedHUD ? 1 : 0) pipe=\(pipelinesFrames ? 1 : 0) surface=\(surfaceBackedHUD ? 1 : 0)"
+        "skip=\(skipsUnchangedHUD ? 1 : 0) pipe=\(pipelinesFrames ? 1 : 0) surface=\(surfaceBackedHUD ? 1 : 0) parallel=\(parallelHUD ? 1 : 0)"
     }
 }
 
@@ -76,6 +94,18 @@ final class ExportTimings: @unchecked Sendable {
     private(set) var gpuFailures = 0
     private(set) var hudSeconds = 0.0
     private(set) var drawSeconds = 0.0
+    /// Most frames the compositor had at once (started, not finished): how much the export
+    /// session lets frames overlap.
+    private(set) var mostInFlight = 0
+    private var inFlight = 0
+
+    func frameStarted() {
+        lock.lock()
+        inFlight += 1
+        mostInFlight = max(mostInFlight, inFlight)
+        lock.unlock()
+    }
+
 
     func set(_ name: String, _ seconds: Double) {
         lock.lock()
@@ -93,6 +123,7 @@ final class ExportTimings: @unchecked Sendable {
     func addFrame(hud: Double, draw: Double, cpu: Bool) {
         lock.lock()
         frames += 1
+        inFlight = max(0, inFlight - 1)
         if cpu { cpuFrames += 1 }
         hudSeconds += hud
         drawSeconds += draw
@@ -111,8 +142,8 @@ final class ExportTimings: @unchecked Sendable {
         defer { lock.unlock() }
         let stages = order.map { String(format: "%@ %.2f s", $0, marks[$0] ?? 0) }.joined(separator: ", ")
         guard frames > 0 else { return stages }
-        return stages + String(format: "; %ld frames (%ld CPU, %ld GPU failures): HUD %.1f ms + draw %.1f ms per frame",
-                               frames, cpuFrames, gpuFailures, hudSeconds / Double(frames) * 1000,
+        return stages + String(format: "; %ld frames (%ld CPU, %ld GPU failures, up to %ld at once): HUD %.1f ms + draw %.1f ms per frame",
+                               frames, cpuFrames, gpuFailures, mostInFlight, hudSeconds / Double(frames) * 1000,
                                drawSeconds / Double(frames) * 1000)
     }
 }
