@@ -92,11 +92,11 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var isImportingDiveLog = false
     @State private var isImportingVideo = false
-    @State private var isExporting = false
-    @State private var exportProgress = 0.0
-    @State private var exportedVideoURL: URL?
-    @State private var exportClock = ExportProgressClock()
-    @State private var exportInfo = ExportHelp.defaultInfo
+    /// 1.8.2: the export runs in the app-wide job manager (it outlives this screen and
+    /// may continue in the background); this screen starts it and shows its state.
+    private var exportJobs: ExportJobManager { .shared }
+    private var exportJob: ExportJob? { exportJobs.job(for: .dive) }
+    private var isExporting: Bool { exportJob?.phase.isRunning ?? false }
 
     private var diveLogContentTypes: [UTType] {
         var types: [UTType] = [.data, .xml]
@@ -106,7 +106,7 @@ struct ContentView: View {
     }
 
     private var videoContentTypes: [UTType] { [.movie, .mpeg4Movie, .quickTimeMovie] }
-    private var canExport: Bool { videoURL != nil && (hudRecord?.samples.count ?? 0) >= 2 && !isExporting }
+    private var canExport: Bool { videoURL != nil && (hudRecord?.samples.count ?? 0) >= 2 && !exportJobs.isBusy }
     /// The manual-node dive, when that source is chosen and the nodes are complete and valid.
     private var manualProfile: ManualDiveProfile? {
         guard dataSource == .manual else { return nil }
@@ -739,21 +739,20 @@ struct ContentView: View {
                 .accessibilityIdentifier("export.keepsOriginal")
                 .helpText()
 
-            if isExporting { ProgressView(value: exportProgress).tint(DepthStudioColors.cyan) }
-            Text(isExporting ? exportClock.label(progress: exportProgress) : exportInfo)
-                .font(.caption2).foregroundStyle(.secondary)
-                .accessibilityIdentifier("export.progressText")
-                .helpText(!isExporting && exportInfo == ExportHelp.defaultInfo)
-            if let exportedVideoURL {
-                ShareLink(item: exportedVideoURL) {
-                    Label("分享／另存輸出影片", systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .tint(DepthStudioColors.cyan)
+            if exportJob != nil {
+                ExportJobStatusView(mode: .dive)
+            } else {
+                Text(exportJobs.isBusy ? ExportHelp.otherModeBusy : ExportHelp.defaultInfo)
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("export.progressText")
+                    .helpText(!exportJobs.isBusy)
             }
         }
         .padding(14)
         .background(DepthStudioColors.card, in: RoundedRectangle(cornerRadius: 18))
+        .onChange(of: exportJob?.phase) { _, phase in
+            if let phase, let line = ExportHelp.statusLine(for: phase) { statusMessage = line }
+        }
     }
 
     private var statusSection: some View {
@@ -1039,7 +1038,7 @@ struct ContentView: View {
         videoURL = url
         videoOriginalName = displayName
         playback.load(url: url)
-        exportedVideoURL = nil
+        exportJobs.forgetFinished(mode: .dive)
         // The previous video's sync does not apply to this one.
         syncState.reset()
         statusMessage = "影片匯入成功（\(displayName)）。請確認與手錶紀錄相同一趟潛水，再到 02 設定時間同步。"
@@ -1058,63 +1057,28 @@ struct ContentView: View {
     }
 
     private func exportVideo() {
-        guard let videoURL, let record = hudRecord else { return }
+        guard let videoURL, let record = hudRecord, !exportJobs.isBusy else { return }
         // The same sync as the preview, applied once.
         let sync = currentSync
         // Always a new file; the imported video is never written to.
-        let destination = ExportNaming.nextOutputURL(originalName: videoOriginalName ?? videoURL.lastPathComponent,
-                                                     sourceURL: videoURL)
+        let originalName = videoOriginalName ?? videoURL.lastPathComponent
+        let destination = ExportNaming.nextOutputURL(originalName: originalName, sourceURL: videoURL)
         playback.pause()
-        isExporting = true
-        exportProgress = 0
-        exportClock = ExportProgressClock()
-        exportedVideoURL = nil
-        exportInfo = "正在分析來源影片並準備 MP4…"
-        statusMessage = "開始輸出，請保持 App 在前景並避免中途關閉。"
+        errorMessage = nil
+        statusMessage = "開始輸出影片。"
+        // Everything the export uses is fixed now (video, dive, sync, HUD, shape, file name):
+        // later changes on this screen do not reach a running export.
         var exported = hudSettings
         for id in hiddenHUDIDs { exported.visibility[id] = false }
         var settings = DiveExportSettings(hudSettings: exported, deviceName: record.computerModel ?? "DEPTH STUDIO")
         settings.turnPlan = turnPlan
-        DiveVideoExporter().export(videoURL: videoURL, samples: record.samples, maximumDepth: maximumDepth, sync: sync,
-                                   settings: settings, aspect: outputAspect, outputURL: destination,
-                                   progress: { value in
-            DispatchQueue.main.async { exportProgress = value }
-        }, completion: { result in
-            DispatchQueue.main.async {
-                isExporting = false
-                switch result {
-                case .success(let outputURL):
-                    exportedVideoURL = outputURL
-                    ExportNaming.recordExport(at: outputURL, originalName: videoOriginalName ?? videoURL.lastPathComponent)
-                    exportInfo = "MP4 已完成：\(outputURL.lastPathComponent)（\(outputSpecText.replacingOccurrences(of: "輸出規格：", with: ""))），已通過影片軌、尺寸、影格率、音訊及 MP4 容器檢查。"
-                    Task { @MainActor in
-                        if let rate = await ExportFrameRate.summary(of: outputURL) {
-                            exportInfo = exportInfo.replacingOccurrences(of: "依來源畫質）", with: "依來源畫質，\(rate)）")
-                        }
-                    }
-                    Task { await saveExportToPhotos(outputURL) }
-                case .failure(let error):
-                    errorMessage = "影片輸出失敗：\(error.localizedDescription)"
-                    statusMessage = "輸出未完成，沒有產生可用影片。"
-                }
-            }
-        })
-    }
-
-    @MainActor
-    private func saveExportToPhotos(_ url: URL) async {
-        let authorization = await withCheckedContinuation { (continuation: CheckedContinuation<PHAuthorizationStatus, Never>) in
-            PHPhotoLibrary.requestAuthorization(for: .addOnly) { continuation.resume(returning: $0) }
-        }
-        guard authorization == .authorized || authorization == .limited else {
-            statusMessage = "影片已輸出並可透過分享按鈕另存；目前沒有照片新增權限。"
-            return
-        }
-        do {
-            try await PhotoLibrarySaver.saveNewVideo(at: url)
-            statusMessage = "影片已另存為新的照片項目（\(url.lastPathComponent)），原始影片沒有被修改。"
-        } catch {
-            errorMessage = "影片已輸出，但儲存到照片失敗：\(error.localizedDescription)。可使用分享按鈕另存。"
+        let samples = record.samples
+        let maximumDepth = self.maximumDepth
+        exportJobs.start(mode: .dive, outputURL: destination, originalName: originalName,
+                         specText: outputSpecText.replacingOccurrences(of: "輸出規格：", with: "")) { control, progress, completion in
+            DiveVideoExporter().export(videoURL: videoURL, samples: samples, maximumDepth: maximumDepth, sync: sync,
+                                       settings: settings, aspect: outputAspect, outputURL: destination, control: control,
+                                       progress: progress, completion: completion)
         }
     }
 

@@ -75,8 +75,10 @@ class ExportTests(unittest.TestCase):
     def test_progress_keeps_polling_until_finished_and_shows_time_left(self):
         self.assertNotIn("if session.status != .exporting { break }", EXPORTER)
         self.assertIn("if status == .completed || status == .failed || status == .cancelled { break }", EXPORTER)
+        # 1.8.2: the shared export status (both modes) shows the time left while encoding.
         for view in (DEPTH_VIEW, POOL_VIEW):
-            self.assertIn("exportClock.label(progress: exportProgress)", view)
+            self.assertIn("ExportJobStatusView(mode:", view)
+        self.assertIn("ExportProgressClock(startedAt:", read("ExportJobs.swift"))
         self.assertIn("預估剩餘", SHARED)
 
     def test_export_renders_at_one_pixel_per_point_and_caps_frame_rate(self):

@@ -4,6 +4,7 @@ import json
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTENT = (ROOT / "ContentView.swift").read_text(encoding="utf-8")
+JOBS = (ROOT / "ExportJobs.swift").read_text(encoding="utf-8")
 HUD = (ROOT / "DiveHUDOverlay.swift").read_text(encoding="utf-8")
 SETTINGS = (ROOT / "HUDSettings.swift").read_text(encoding="utf-8")
 EXPORTER = (ROOT / "DiveVideoExporter.swift").read_text(encoding="utf-8")
@@ -67,7 +68,9 @@ class IOSFeatureWiringTests(unittest.TestCase):
         self.assertIn('"moov"', EXPORTER)
         self.assertIn('"mdat"', EXPORTER)
         # Saved to Photos as a new item (never changing the original), see ExportNaming.swift.
-        self.assertIn("PhotoLibrarySaver.saveNewVideo(at:", CONTENT)
+        # 1.8.2: both modes export through the shared job manager (ExportJobs.swift).
+        self.assertIn("exportJobs.start(mode: .dive", CONTENT)
+        self.assertIn("PhotoLibrarySaver.saveNewVideo(at:", JOBS)
         naming = (ROOT / "ExportNaming.swift").read_text(encoding="utf-8")
         self.assertIn("PHPhotoLibrary.shared().performChanges", naming)
         self.assertIn("PHAssetCreationRequest.forAsset()", naming)

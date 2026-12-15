@@ -82,8 +82,10 @@ class ExportAsNewFileTests(unittest.TestCase):
             self.assertIn('"輸出影片（另存新檔）"', view)
             self.assertIn('"輸出影片不會覆蓋原始影片。"', view)
             self.assertIn("ExportNaming.nextOutputURL(", view)
-            self.assertIn("ExportNaming.recordExport(at:", view)
             self.assertNotIn("creationRequestForAssetFromVideo", view)
+        # 1.8.2: the export number is recorded once per checked MP4, by the shared job manager.
+        jobs = (ROOT / "ExportJobs.swift").read_text(encoding="utf-8")
+        self.assertIn("ExportNaming.recordExport(at:", jobs)
         self.assertIn('static let suffix = "_DepthStudio"', NAMING)
         self.assertIn("options.originalFilename = url.lastPathComponent", NAMING)
 

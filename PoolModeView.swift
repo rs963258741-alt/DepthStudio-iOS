@@ -56,11 +56,11 @@ struct PoolModeView: View {
     @State private var timeEntryNodeID: UUID?
     @State private var timeEntryText = ""
 
-    @State private var isExporting = false
-    @State private var exportProgress = 0.0
-    @State private var exportedVideoURL: URL?
-    @State private var exportClock = ExportProgressClock()
-    @State private var exportInfo = ExportHelp.defaultInfo
+    /// 1.8.2: the export runs in the app-wide job manager (it outlives this screen and
+    /// may continue in the background); this screen starts it and shows its state.
+    private var exportJobs: ExportJobManager { .shared }
+    private var exportJob: ExportJob? { exportJobs.job(for: .pool) }
+    private var isExporting: Bool { exportJob?.phase.isRunning ?? false }
     @State private var statusMessage = "已載入示範數據（50 m 泳池、150 m）。匯入平潛影片後，依序標記出發、轉身與出水時間。"
     @State private var errorMessage: String?
 
@@ -71,7 +71,7 @@ struct PoolModeView: View {
         timelineCache.result(session: session, motion: motionSignal)
     }
     private var timeline: PoolTimeline? { try? timelineResult.get() }
-    private var canExport: Bool { videoURL != nil && timeline != nil && !isExporting }
+    private var canExport: Bool { videoURL != nil && timeline != nil && !exportJobs.isBusy }
     private var videoContentTypes: [UTType] { [.movie, .mpeg4Movie, .quickTimeMovie] }
     /// Width ÷ height of the preview stage and of the export.
     private var stageRatio: CGFloat {
@@ -685,21 +685,20 @@ struct PoolModeView: View {
                 .accessibilityIdentifier("export.keepsOriginal")
                 .helpText()
 
-            if isExporting { ProgressView(value: exportProgress).tint(DepthStudioColors.cyan) }
-            Text(isExporting ? exportClock.label(progress: exportProgress) : exportInfo)
-                .font(.caption2).foregroundStyle(.secondary)
-                .accessibilityIdentifier("export.progressText")
-                .helpText(!isExporting && exportInfo == ExportHelp.defaultInfo)
-            if let exportedVideoURL {
-                ShareLink(item: exportedVideoURL) {
-                    Label("分享／另存輸出影片", systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .tint(DepthStudioColors.cyan)
+            if exportJob != nil {
+                ExportJobStatusView(mode: .pool)
+            } else {
+                Text(exportJobs.isBusy ? ExportHelp.otherModeBusy : ExportHelp.defaultInfo)
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("export.progressText")
+                    .helpText(!exportJobs.isBusy)
             }
         }
         .padding(14)
         .background(DepthStudioColors.card, in: RoundedRectangle(cornerRadius: 18))
+        .onChange(of: exportJob?.phase) { _, phase in
+            if let phase, let line = ExportHelp.statusLine(for: phase) { statusMessage = line }
+        }
     }
 
     private var statusSection: some View {
@@ -1071,7 +1070,7 @@ struct PoolModeView: View {
         videoURL = url
         videoOriginalName = displayName
         playback.load(url: url)
-        exportedVideoURL = nil
+        exportJobs.forgetFinished(mode: .pool)
         // Times from the demo or a previous video do not apply to this one.
         session.clearAllTimes()
         errorMessage = nil
@@ -1081,68 +1080,23 @@ struct PoolModeView: View {
     // MARK: Export
 
     private func exportVideo() {
-        guard let videoURL else { return }
+        guard let videoURL, !exportJobs.isBusy else { return }
         let timeline: PoolTimeline
         do { timeline = try PoolTimeline(session: session, motion: motionSignal) }
         catch { errorMessage = "無法開始輸出：\(error.localizedDescription)"; return }
 
         // Always a new file; the imported video is never written to.
-        let destination = ExportNaming.nextOutputURL(originalName: videoOriginalName ?? videoURL.lastPathComponent,
-                                                     sourceURL: videoURL)
+        let originalName = videoOriginalName ?? videoURL.lastPathComponent
+        let destination = ExportNaming.nextOutputURL(originalName: originalName, sourceURL: videoURL)
         playback.pause()
-        isExporting = true
-        exportProgress = 0
-        exportClock = ExportProgressClock()
-        exportedVideoURL = nil
         errorMessage = nil
-        exportInfo = "正在分析來源影片並準備 MP4…"
-        statusMessage = "開始輸出，請保持 App 在前景並避免中途關閉。"
-        DiveVideoExporter().exportPool(
-            videoURL: videoURL,
-            timeline: timeline,
-            settings: hudSettings,
-            aspect: outputAspect,
-            outputURL: destination,
-            progress: { value in
-                DispatchQueue.main.async { exportProgress = value }
-            },
-            completion: { result in
-                DispatchQueue.main.async {
-                    isExporting = false
-                    switch result {
-                    case .success(let outputURL):
-                        exportedVideoURL = outputURL
-                        ExportNaming.recordExport(at: outputURL, originalName: videoOriginalName ?? videoURL.lastPathComponent)
-                        exportInfo = "MP4 已完成：\(outputURL.lastPathComponent)（\(outputSpecText.replacingOccurrences(of: "輸出規格：", with: ""))），已通過影片軌、尺寸、影格率、音訊及 MP4 容器檢查。"
-                        Task { @MainActor in
-                            if let rate = await ExportFrameRate.summary(of: outputURL) {
-                                exportInfo = exportInfo.replacingOccurrences(of: "依來源畫質）", with: "依來源畫質，\(rate)）")
-                            }
-                        }
-                        Task { await saveExportToPhotos(outputURL) }
-                    case .failure(let error):
-                        errorMessage = "影片輸出失敗：\(error.localizedDescription)"
-                        statusMessage = "輸出未完成，沒有產生可用影片。"
-                    }
-                }
-            }
-        )
-    }
-
-    @MainActor
-    private func saveExportToPhotos(_ url: URL) async {
-        let authorization = await withCheckedContinuation { (continuation: CheckedContinuation<PHAuthorizationStatus, Never>) in
-            PHPhotoLibrary.requestAuthorization(for: .addOnly) { continuation.resume(returning: $0) }
-        }
-        guard authorization == .authorized || authorization == .limited else {
-            statusMessage = "影片已輸出並可透過分享按鈕另存；目前沒有照片新增權限。"
-            return
-        }
-        do {
-            try await PhotoLibrarySaver.saveNewVideo(at: url)
-            statusMessage = "影片已另存為新的照片項目（\(url.lastPathComponent)），原始影片沒有被修改。"
-        } catch {
-            errorMessage = "影片已輸出，但儲存到照片失敗：\(error.localizedDescription)。可使用分享按鈕另存。"
+        statusMessage = "開始輸出影片。"
+        // The timeline, HUD, shape and file name are fixed now.
+        let settings = hudSettings
+        exportJobs.start(mode: .pool, outputURL: destination, originalName: originalName,
+                         specText: outputSpecText.replacingOccurrences(of: "輸出規格：", with: "")) { control, progress, completion in
+            DiveVideoExporter().exportPool(videoURL: videoURL, timeline: timeline, settings: settings, aspect: outputAspect,
+                                           outputURL: destination, control: control, progress: progress, completion: completion)
         }
     }
 }

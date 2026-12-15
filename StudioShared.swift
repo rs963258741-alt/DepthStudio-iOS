@@ -643,6 +643,20 @@ struct FloatingPreviewButton: View {
 enum ExportHelp {
     /// The export section's description before an export (a help text, hidden unless 「?」 is on).
     static let defaultInfo = "依來源影片畫質輸出 MP4（4K 來源輸出 4K、1080P 來源輸出 1080P）；完成後另存為新的照片項目，原始影片不變。"
+    /// 1.8.2: one export at a time, for both modes.
+    static let otherModeBusy = "另一個模式正在輸出影片，完成後才能開始新的輸出。"
+
+    /// The screen's status line when an export ends (1.8.2: kept like before 1.8.2).
+    static func statusLine(for phase: ExportJobPhase) -> String? {
+        switch phase {
+        case .finished(.saved): return "影片已另存為新的照片項目，原始影片沒有被修改。"
+        case .finished(.waitingForForeground): return "影片已在背景完成，回到 App 後會詢問照片權限並儲存。"
+        case .finished: return "影片已輸出，可透過分享按鈕另存。"
+        case .failed, .interrupted: return "輸出未完成，沒有產生可用影片。"
+        case .cancelled: return "已取消輸出。"
+        default: return nil
+        }
+    }
 }
 
 // MARK: - Formatting

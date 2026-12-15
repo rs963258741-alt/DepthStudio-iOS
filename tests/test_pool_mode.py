@@ -8,6 +8,7 @@ SETTINGS = (ROOT / "PoolHUDSettings.swift").read_text(encoding="utf-8")
 OVERLAY = (ROOT / "PoolHUDOverlay.swift").read_text(encoding="utf-8")
 EXPORT = (ROOT / "PoolVideoHUDLayer.swift").read_text(encoding="utf-8")
 VIEW = (ROOT / "PoolModeView.swift").read_text(encoding="utf-8")
+JOBS = (ROOT / "ExportJobs.swift").read_text(encoding="utf-8")
 EXPORTER = (ROOT / "DiveVideoExporter.swift").read_text(encoding="utf-8")
 
 
@@ -70,7 +71,8 @@ class PoolScreenWiringTests(unittest.TestCase):
         self.assertIn("loadTransferable(type: ImportedMovie.self)", VIEW)
         self.assertIn("session.setTime(playback.currentTime, for: node.id)", VIEW)
         self.assertIn("DiveVideoExporter().exportPool(", VIEW)
-        self.assertIn("PhotoLibrarySaver.saveNewVideo(at:", VIEW)
+        self.assertIn("exportJobs.start(mode: .pool", VIEW)
+        self.assertIn("PhotoLibrarySaver.saveNewVideo(at:", JOBS)
         self.assertIn("ExportNaming.nextOutputURL(", VIEW)
         self.assertIn("aspectRatio(9.0 / 16.0", VIEW)
 

@@ -132,6 +132,104 @@ final class HUDOverlayRenderer {
     /// The HUD at `time` over a transparent background, in Core Image coordinates (origin
     /// at the bottom left, within 0...width × 0...height).
     func overlay(at time: Double) -> CIImage {
+        ExportTuning.skipsUnchangedHUD ? changedOverlay(at: time) : updatingOverlay(at: time)
+    }
+
+    // MARK: 1.8.2: touch the layers only for a part that is drawn
+
+    /// Same images as `updatingOverlay`: each item's (and moving part's) key is worked out
+    /// from its tracks alone; the layers are updated and committed only when an image has
+    /// to be drawn (a new key that is not in the cache).
+    private func changedOverlay(at time: Double) -> CIImage {
+        var transactionOpen = false
+        let openTransaction = {
+            guard !transactionOpen else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            transactionOpen = true
+        }
+        defer {
+            if transactionOpen {
+                CATransaction.commit()
+                CATransaction.flush()
+            }
+        }
+        var result = CIImage.empty()
+        for item in items {
+            guard item.visibility?.isVisible(at: time) ?? true else { continue }
+            if let image = changedStaticImage(of: item, at: time, open: openTransaction) {
+                result = image.composited(over: result)
+            }
+            for sprite in item.sprites {
+                guard sprite.tracks.isVisible(at: time),
+                      let image = changedSpriteImage(sprite, at: time, open: openTransaction) else { continue }
+                result = image.composited(over: result)
+            }
+        }
+        return result
+    }
+
+    private func changedStaticImage(of item: Item, at time: Double, open: () -> Void) -> CIImage? {
+        var parts: [String] = []
+        parts.reserveCapacity(item.texts.count + item.toggles.count)
+        for entry in item.texts { parts.append(entry.tracks.text(at: time) ?? "") }
+        for entry in item.toggles { parts.append(entry.tracks.isVisible(at: time) ? "1" : "0") }
+        let key = parts.joined(separator: "\u{1F}")
+        if key == item.key { return item.image }
+        item.key = key
+        if cachesImages, let cached = item.cache[key] {
+            item.image = cached
+            return cached
+        }
+        open()
+        for (index, entry) in item.texts.enumerated() {
+            entry.tracks.show(parts[index], on: entry.layer)
+            entry.layer.displayIfNeeded()
+        }
+        for (index, entry) in item.toggles.enumerated() {
+            entry.layer.isHidden = parts[item.texts.count + index] != "1"
+        }
+        for sprite in item.sprites { sprite.layer.isHidden = true }
+        item.image = render(item.layer)
+        for sprite in item.sprites { sprite.layer.isHidden = false }
+        item.cache.store(item.image, for: key)
+        drawCount += 1
+        return item.image
+    }
+
+    private func changedSpriteImage(_ sprite: Sprite, at time: Double, open: () -> Void) -> CIImage? {
+        guard let parent = sprite.layer.superlayer else { return nil }
+        if !sprite.hasReference {
+            sprite.reference = root.convert(sprite.layer.position, from: parent)
+            sprite.hasReference = true
+        }
+        let values = sprite.texts.map { $0.tracks.text(at: time) ?? "" }
+        let key = values.joined(separator: "\u{1F}")
+        if sprite.image == nil || key != sprite.key {
+            sprite.key = key
+            if cachesImages, let cached = sprite.cache[key] {
+                sprite.image = cached
+            } else {
+                open()
+                for (index, entry) in sprite.texts.enumerated() {
+                    entry.tracks.show(values[index], on: entry.layer)
+                    entry.layer.displayIfNeeded()
+                }
+                sprite.image = render(sprite.layer)
+                sprite.cache.store(sprite.image, for: key)
+                drawCount += 1
+            }
+        }
+        guard let image = sprite.image else { return nil }
+        guard let position = sprite.tracks.position(at: time) else { return image }
+        let now = root.convert(position, from: parent)
+        return image.transformed(by: CGAffineTransform(translationX: now.x - sprite.reference.x,
+                                                       y: -(now.y - sprite.reference.y)))
+    }
+
+    // MARK: 1.8.1: every text layer updated on every frame
+
+    private func updatingOverlay(at time: Double) -> CIImage {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer {
@@ -226,18 +324,30 @@ final class HUDOverlayRenderer {
         guard !rect.isNull, rect.width >= 1, rect.height >= 1 else { return nil }
         let transform = Self.transform(from: layer, to: root)
 
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(size: rect.size, format: format).image { context in
-            let cg = context.cgContext
-            cg.translateBy(x: -rect.minX, y: -rect.minY)
-            cg.concatenate(transform)
-            layer.render(in: cg)
+        var drawn: CIImage?
+        if ExportTuning.surfaceBackedHUD {
+            drawn = Self.surfaceImage(width: Int(rect.width), height: Int(rect.height)) { cg in
+                cg.translateBy(x: -rect.minX, y: -rect.minY)
+                cg.concatenate(transform)
+                layer.render(in: cg)
+            }
         }
-        guard let cgImage = image.cgImage else { return nil }
-        var output = CIImage(cgImage: cgImage, options: [.colorSpace: NSNull()])
+        if drawn == nil {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = false
+            format.preferredRange = .standard
+            let image = UIGraphicsImageRenderer(size: rect.size, format: format).image { context in
+                let cg = context.cgContext
+                cg.translateBy(x: -rect.minX, y: -rect.minY)
+                cg.concatenate(transform)
+                layer.render(in: cg)
+            }
+            guard let cgImage = image.cgImage else { return nil }
+            drawn = CIImage(cgImage: cgImage, options: [.colorSpace: NSNull()])
+        }
+        guard let drawn else { return nil }
+        var output = drawn
             .transformed(by: CGAffineTransform(translationX: rect.minX, y: size.height - rect.maxY))
         if itemOpacity < 0.999 {
             output = output.applyingFilter("CIColorMatrix", parameters: [
@@ -245,6 +355,39 @@ final class HUDOverlayRenderer {
             ])
         }
         return output
+    }
+
+    private static let surfaceAttributes: [String: Any] = [
+        kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        kCVPixelBufferMetalCompatibilityKey as String: true,
+        kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
+    ]
+    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    /// 1.8.2: draws into an IOSurface-backed BGRA pixel buffer (premultiplied, like the
+    /// UIGraphicsImageRenderer bitmap) with UIKit's top-left origin. Core Image (GPU or CPU)
+    /// reads the buffer in place, so an image drawn once is not uploaded again each frame.
+    static func surfaceImage(width: Int, height: Int, draw: (CGContext) -> Void) -> CIImage? {
+        guard width > 0, height > 0 else { return nil }
+        var made: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA,
+                                  surfaceAttributes as CFDictionary, &made) == kCVReturnSuccess,
+              let buffer = made else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer),
+              let context = CGContext(data: base, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: sRGB,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                                        | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        // UIKit's coordinates: origin at the top left, y down (as UIGraphicsImageRenderer).
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        UIGraphicsPushContext(context)
+        draw(context)
+        UIGraphicsPopContext()
+        return CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
     }
 
     /// The part of `layer` (in its own coordinates) that actually has something drawn:
@@ -328,6 +471,8 @@ final class HUDCompositionInstruction: NSObject, AVVideoCompositionInstructionPr
     /// Source pixels (top-left origin) → output pixels (top-left origin).
     let transform: CGAffineTransform
     let overlay: HUDOverlayRenderer?
+    /// 1.8.2: the export's timings (HUD and drawing time per frame), when measured.
+    var timings: ExportTimings?
 
     init(timeRange: CMTimeRange, sourceTrackID: CMPersistentTrackID, renderSize: CGSize,
          transform: CGAffineTransform, overlay: HUDOverlayRenderer?) {
@@ -360,11 +505,18 @@ final class HUDCompositionInstruction: NSObject, AVVideoCompositionInstructionPr
 }
 
 /// Custom video compositor for exports: places each source frame and draws the HUD of its
-/// time with Core Image. Frames are processed in order on one queue.
+/// time with Core Image. Frames are prepared in order on one queue (the HUD renderer is not
+/// shared between threads); since 1.8.2 the drawing of a frame finishes on a second queue
+/// while the next frame is prepared, and the CPU renderer draws while the app may not use
+/// the GPU (in the background).
 final class HUDVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.bananaflow.depthstudio.hud-compositor", qos: .userInitiated)
+    private let finishQueue = DispatchQueue(label: "com.bananaflow.depthstudio.hud-compositor.finish", qos: .userInitiated)
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(),
                                               .cacheIntermediates: false])
+    /// Core Image's CPU renderer, for frames drawn while the GPU may not be used.
+    private let cpuContext = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull(),
+                                                      .cacheIntermediates: false, .useSoftwareRenderer: true])
     private let lock = NSLock()
     private var generation = 0
     /// The last source frame, for composition times without one (the video track starting
@@ -420,9 +572,77 @@ final class HUDVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
             request.finish(with: HUDCompositorError.noOutputBuffer)
             return
         }
+        let clockStart = DispatchTime.now().uptimeNanoseconds
         let image = instruction.frame(from: source, at: request.compositionTime.seconds)
-        context.render(image, to: output, bounds: CGRect(origin: .zero, size: instruction.renderSize), colorSpace: nil)
-        request.finish(withComposedVideoFrame: output)
+        let hudSeconds = Double(DispatchTime.now().uptimeNanoseconds - clockStart) / 1e9
+        let canvas = CGRect(origin: .zero, size: instruction.renderSize)
+        let useGPU = ExportRenderPolicy.shared.usesGPU
+        let timings = instruction.timings
+
+        guard ExportTuning.pipelinesFrames else {
+            // 1.8.1: draw and wait here.
+            let drawStart = DispatchTime.now().uptimeNanoseconds
+            (useGPU ? context : cpuContext).render(image, to: output, bounds: canvas, colorSpace: nil)
+            timings?.addFrame(hud: hudSeconds, draw: Double(DispatchTime.now().uptimeNanoseconds - drawStart) / 1e9,
+                              cpu: !useGPU)
+            request.finish(withComposedVideoFrame: output)
+            return
+        }
+
+        let drawStart = DispatchTime.now().uptimeNanoseconds
+        let destination = CIRenderDestination(pixelBuffer: output)
+        destination.colorSpace = nil
+        let task: CIRenderTask
+        do {
+            task = try (useGPU ? context : cpuContext).startTask(toRender: image, from: canvas, to: destination, at: .zero)
+        } catch {
+            if useGPU, drawOnCPU(image, into: output, canvas: canvas, timings: timings) {
+                timings?.addFrame(hud: hudSeconds, draw: Double(DispatchTime.now().uptimeNanoseconds - drawStart) / 1e9,
+                                  cpu: true)
+                request.finish(withComposedVideoFrame: output)
+            } else {
+                request.finish(with: HUDCompositorError.drawingFailed(error.localizedDescription))
+            }
+            return
+        }
+        // Wait for this frame on the second queue; the next frame is prepared meanwhile.
+        // Frames finish in order (one serial queue) and each request is answered once.
+        finishQueue.async { [self] in autoreleasepool {
+            var usedCPU = !useGPU
+            var failure: Error?
+            do {
+                _ = try task.waitUntilCompleted()
+            } catch {
+                // The GPU refused the work (e.g. the app went to the background in the middle
+                // of the frame): the CPU renderer draws the same frame again.
+                if useGPU, drawOnCPU(image, into: output, canvas: canvas, timings: timings) {
+                    usedCPU = true
+                } else {
+                    failure = error
+                }
+            }
+            timings?.addFrame(hud: hudSeconds, draw: Double(DispatchTime.now().uptimeNanoseconds - drawStart) / 1e9,
+                              cpu: usedCPU)
+            if let failure {
+                request.finish(with: HUDCompositorError.drawingFailed(failure.localizedDescription))
+            } else {
+                request.finish(withComposedVideoFrame: output)
+            }
+        } }
+    }
+
+    /// Draws `image` with the CPU renderer after the GPU failed; true when it worked.
+    private func drawOnCPU(_ image: CIImage, into output: CVPixelBuffer, canvas: CGRect, timings: ExportTimings?) -> Bool {
+        timings?.addGPUFailure()
+        let destination = CIRenderDestination(pixelBuffer: output)
+        destination.colorSpace = nil
+        do {
+            let task = try cpuContext.startTask(toRender: image, from: canvas, to: destination, at: .zero)
+            _ = try task.waitUntilCompleted()
+            return true
+        } catch {
+            return false
+        }
     }
 }
 
@@ -430,12 +650,14 @@ enum HUDCompositorError: LocalizedError {
     case unexpectedInstruction
     case missingSourceFrame
     case noOutputBuffer
+    case drawingFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .unexpectedInstruction: return "影片合成設定錯誤。"
         case .missingSourceFrame: return "無法讀取來源影片的影格。"
         case .noOutputBuffer: return "無法建立輸出影格。"
+        case .drawingFailed(let message): return "無法繪製輸出影格（\(message)）。"
         }
     }
 }

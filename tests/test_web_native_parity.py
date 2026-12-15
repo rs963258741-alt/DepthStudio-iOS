@@ -96,7 +96,7 @@ class WebV818NativeParityTests(unittest.TestCase):
         self.assertIn("HUDVideoCompositor", EXPORTER)
         self.assertIn("countCompressedVideoSamples", EXPORTER)
         self.assertIn("decodeFirstVideoFrame", EXPORTER)
-        self.assertIn("PhotoLibrarySaver.saveNewVideo(at:", CONTENT)
+        self.assertIn("PhotoLibrarySaver.saveNewVideo(at:", (ROOT / "ExportJobs.swift").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

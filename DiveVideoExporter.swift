@@ -74,6 +74,7 @@ final class DiveVideoExporter {
         settings: DiveExportSettings,
         aspect: OutputAspect = .original,
         outputURL: URL,
+        control: ExportControl? = nil,
         progress: ((Double) -> Void)? = nil,
         completion: @escaping (Result<URL, Error>) -> Void
     ) {
@@ -89,6 +90,7 @@ final class DiveVideoExporter {
             outputURL: outputURL,
             outputFileType: settings.outputFileType,
             aspect: aspect,
+            control: control,
             progress: progress,
             completion: completion,
             makeHUD: { renderSize, videoDuration in
@@ -101,19 +103,26 @@ final class DiveVideoExporter {
     /// Shared export path for every mode: renders the source video into the chosen output
     /// shape at the source's quality, draws the HUD layer from `makeHUD(renderSize, videoDuration)`
     /// on every frame, keeps the audio and validates the resulting MP4. `progress` receives
-    /// 0...1 on the main actor.
+    /// the encoding's 0...1 on the main actor, and 1 only once the MP4 has passed the checks
+    /// (1.8.2; before, 1 came before the checks). `control` (1.8.2) cancels the export in any
+    /// stage, reports the stage and collects the timings.
     func exportVideo(
         videoURL: URL,
         outputURL: URL,
         outputFileType: AVFileType = .mp4,
         aspect: OutputAspect = .original,
+        control: ExportControl? = nil,
         progress: ((Double) -> Void)? = nil,
         completion: @escaping (Result<URL, Error>) -> Void,
         makeHUD: @escaping (CGSize, Double) -> CALayer
     ) {
         let asset = AVURLAsset(url: videoURL)
+        let timings = control?.timings
+        let started = DispatchTime.now().uptimeNanoseconds
+        func elapsed(since start: UInt64) -> Double { Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9 }
         Task {
             do {
+                control?.report(.preparing)
                 let videoTracks = try await asset.loadTracks(withMediaType: .video)
                 guard let sourceVideoTrack = videoTracks.first else { throw DiveExportError.noVideoTrack }
                 let audioTracks = try await asset.loadTracks(withMediaType: .audio)
@@ -145,6 +154,10 @@ final class DiveVideoExporter {
                         throw DiveExportError.frameRateNotSupported(size: renderSize, framesPerSecond: format.framesPerSecond, actual: nil)
                     }
                 }
+                try control?.checkCancelled()
+                let hudStart = DispatchTime.now().uptimeNanoseconds
+                let hud = Self.committedHUD { makeHUD(renderSize, duration.seconds) }
+                timings?.set("hud-build", elapsed(since: hudStart))
                 let composition = makeVideoComposition(
                     sourceVideoTrack: sourceVideoTrack,
                     duration: duration,
@@ -152,7 +165,8 @@ final class DiveVideoExporter {
                     preferredTransform: preferredTransform,
                     frameDuration: format.frameDuration,
                     renderSize: renderSize,
-                    hud: Self.committedHUD { makeHUD(renderSize, duration.seconds) }
+                    hud: hud,
+                    timings: timings
                 )
 
                 try? FileManager.default.removeItem(at: outputURL)
@@ -167,13 +181,21 @@ final class DiveVideoExporter {
                 // and sharing do not need it.
                 session.shouldOptimizeForNetworkUse = false
 
+                timings?.set("prepare", elapsed(since: started))
+                // A cancel before this point ends here; after it, cancelExport() stops the session.
+                guard control?.attach(session) ?? true else { throw CancellationError() }
+                defer { control?.detach() }
+                control?.report(.encoding)
+                let encodeStart = DispatchTime.now().uptimeNanoseconds
+
                 // Poll progress until the session has finished. (It starts in .waiting, so
                 // the loop must not stop just because the status is not .exporting yet.)
+                // The encoding's own 100% is not reported: 1 means the MP4 has been checked.
                 let progressTask = Task.detached(priority: .utility) {
                     while !Task.isCancelled {
                         let status = session.status
                         if status == .completed || status == .failed || status == .cancelled { break }
-                        let value = Double(session.progress)
+                        let value = min(0.99, Double(session.progress))
                         await MainActor.run { progress?(value) }
                         try? await Task.sleep(nanoseconds: 250_000_000)
                     }
@@ -194,10 +216,17 @@ final class DiveVideoExporter {
                     throw error
                 }
                 progressTask.cancel()
+                timings?.set("encode", elapsed(since: encodeStart))
 
-                await MainActor.run { progress?(1) }
+                try control?.checkCancelled()
+                control?.report(.validating)
+                let validateStart = DispatchTime.now().uptimeNanoseconds
                 try await validateOutput(url: outputURL, expectedSize: renderSize, sourceHadAudio: !audioTracks.isEmpty,
-                                         expectedFrameRate: format.framesPerSecond)
+                                         expectedFrameRate: format.framesPerSecond, control: control)
+                timings?.set("validate", elapsed(since: validateStart))
+                try control?.checkCancelled()
+                timings?.set("total", elapsed(since: started))
+                await MainActor.run { progress?(1) }
                 completion(.success(outputURL))
             } catch {
                 try? FileManager.default.removeItem(at: outputURL)
@@ -244,7 +273,8 @@ final class DiveVideoExporter {
         preferredTransform: CGAffineTransform,
         frameDuration: CMTime,
         renderSize: CGSize,
-        hud: CALayer
+        hud: CALayer,
+        timings: ExportTimings? = nil
     ) -> AVMutableVideoComposition {
         // Source pixels → upright display coordinates (0...width, 0...height).
         let displayRect = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
@@ -270,13 +300,15 @@ final class DiveVideoExporter {
         composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
 
         let overlay = HUDOverlayRenderer(root: hud)
-        composition.instructions = [HUDCompositionInstruction(
+        let instruction = HUDCompositionInstruction(
             timeRange: CMTimeRange(start: .zero, duration: duration),
             sourceTrackID: sourceVideoTrack.trackID,
             renderSize: renderSize,
             transform: outputTransform,
             overlay: overlay.isEmpty ? nil : overlay
-        )]
+        )
+        instruction.timings = timings
+        composition.instructions = [instruction]
         return composition
     }
 
@@ -509,7 +541,7 @@ final class DiveVideoExporter {
     }
 
     private func validateOutput(url: URL, expectedSize: CGSize, sourceHadAudio: Bool,
-                                expectedFrameRate: Double? = nil) async throws {
+                                expectedFrameRate: Double? = nil, control: ExportControl? = nil) async throws {
         let values = try url.resourceValues(forKeys: [.fileSizeKey])
         guard (values.fileSize ?? 0) > 1024 else { throw DiveExportError.invalidMP4("輸出檔案太小或為空。") }
         try validateMP4Container(url)
@@ -531,7 +563,7 @@ final class DiveVideoExporter {
                 throw DiveExportError.frameRateNotSupported(size: expectedSize, framesPerSecond: expectedFrameRate, actual: actual)
             }
         }
-        let packetCount = try countCompressedVideoSamples(asset: asset, track: track)
+        let packetCount = try countCompressedVideoSamples(asset: asset, track: track, control: control)
         guard packetCount >= 2 else {
             throw DiveExportError.videoPacketValidationFailed("有效影片封包少於兩個。")
         }
@@ -546,7 +578,7 @@ final class DiveVideoExporter {
     }
 
     /// Counts the compressed video samples without retaining the sample buffers in memory.
-    private func countCompressedVideoSamples(asset: AVAsset, track: AVAssetTrack) throws -> Int {
+    private func countCompressedVideoSamples(asset: AVAsset, track: AVAssetTrack, control: ExportControl? = nil) throws -> Int {
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
         output.alwaysCopiesSampleData = false
@@ -560,6 +592,10 @@ final class DiveVideoExporter {
         var count = 0
         while let sample = output.copyNextSampleBuffer() {
             count += 1
+            if count % 500 == 0, control?.isCancelled == true {
+                reader.cancelReading()
+                throw CancellationError()
+            }
             if count > 2_000_000 {
                 reader.cancelReading()
                 throw DiveExportError.videoPacketValidationFailed("影片封包數量超出安全上限。")

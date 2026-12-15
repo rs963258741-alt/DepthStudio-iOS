@@ -12,6 +12,7 @@ extension DiveVideoExporter {
         settings: PoolHUDSettings,
         aspect: OutputAspect = .original,
         outputURL: URL,
+        control: ExportControl? = nil,
         progress: ((Double) -> Void)? = nil,
         completion: @escaping (Result<URL, Error>) -> Void
     ) {
@@ -19,6 +20,7 @@ extension DiveVideoExporter {
             videoURL: videoURL,
             outputURL: outputURL,
             aspect: aspect,
+            control: control,
             progress: progress,
             completion: completion,
             makeHUD: { renderSize, videoDuration in
