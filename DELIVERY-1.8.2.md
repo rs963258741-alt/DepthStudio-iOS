@@ -230,3 +230,6 @@ App 預設的輸出路徑與 1.8.1 相同（只多了取消檢查與 GPU 失敗�
 - 輸出一律走 1.8.1 的繪製路徑，畫質與速度都不變；背景輸出不受影響。
 - 啟動時會刪除 1.8.2 留下的舊開關設定（`depthstudio.export.fast-experimental`）。
 - 程式中的加速開關只留給 `ExportSpeedTests` 量測用，App 不會打開它們。
+
+發佈：AltStore `v1.8.3-build.1088`（https://github.com/rs963258741-alt/DepthStudio-iOS/releases/tag/v1.8.3-build.1088）、TestFlight 1.8.3（build 2043）。
+檢查：run 49499993471（commit `7395ce1`），`ExportJobTests` 與 `ExportJobUITests` 共 **21 通過／0 失敗**。兩種模式都沒有開關，輸出、取消、離開 App 後完成，結果都與 1.8.2 相同。
