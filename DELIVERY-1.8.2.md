@@ -1,7 +1,7 @@
 # Depth Studio iOS 1.8.2 — 交付紀錄（2026-12-15 影片輸出加速與背景作業改版報告書）
 
 改版前：分支 `claude/diving-app-workflow-6tzj8r`、commit `f033101`、版本 1.8.1（AltStore `v1.8.1-build.1079`、TestFlight 1.8.1 build 2030）。
-發佈：__RELEASE__
+發佈：AltStore `v1.8.2-build.1086`（https://github.com/rs963258741-alt/DepthStudio-iOS/releases/tag/v1.8.2-build.1086）、TestFlight 1.8.2（build 2039）。
 測試環境：GitHub Actions `macos-15`、Xcode 26、iPhone 模擬器（`scripts/ci_test.sh`，以 `[only: …]` 只跑本次相關的測試，依報告書沒有做全系統測試）。**沒有實機**：需要 iPhone 實機的項目在第七節列出，標「未測」。
 
 ---
