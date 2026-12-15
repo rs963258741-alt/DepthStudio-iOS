@@ -324,15 +324,15 @@ final class HUDOverlayRenderer {
         guard !rect.isNull, rect.width >= 1, rect.height >= 1 else { return nil }
         let transform = Self.transform(from: layer, to: root)
 
-        var drawn: CIImage?
+        var picture: CIImage?
         if ExportTuning.surfaceBackedHUD {
-            drawn = Self.surfaceImage(width: Int(rect.width), height: Int(rect.height)) { cg in
+            picture = Self.surfaceImage(width: Int(rect.width), height: Int(rect.height)) { cg in
                 cg.translateBy(x: -rect.minX, y: -rect.minY)
                 cg.concatenate(transform)
                 layer.render(in: cg)
             }
         }
-        if drawn == nil {
+        if picture == nil {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = false
@@ -344,10 +344,10 @@ final class HUDOverlayRenderer {
                 layer.render(in: cg)
             }
             guard let cgImage = image.cgImage else { return nil }
-            drawn = CIImage(cgImage: cgImage, options: [.colorSpace: NSNull()])
+            picture = CIImage(cgImage: cgImage, options: [.colorSpace: NSNull()])
         }
-        guard let drawn else { return nil }
-        var output = drawn
+        guard let bitmap = picture else { return nil }
+        var output = bitmap
             .transformed(by: CGAffineTransform(translationX: rect.minX, y: size.height - rect.maxY))
         if itemOpacity < 0.999 {
             output = output.applyingFilter("CIColorMatrix", parameters: [
