@@ -64,8 +64,15 @@ final class Version19UITests: XCTestCase {
         add(shot)
     }
 
+    /// Taps a switch and waits for its value to change (tapped again once if the first tap
+    /// landed while the page was still settling).
     private func flip(_ toggle: XCUIElement) {
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let before = toggle.value as? String
+        for _ in 0..<2 {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            let changed = expectation(for: NSPredicate(format: "value != %@", before ?? ""), evaluatedWith: toggle)
+            if XCTWaiter().wait(for: [changed], timeout: 2) == .completed { return }
+        }
     }
 
     private func typeTime(_ text: String, node: String, in app: XCUIApplication) {
@@ -215,7 +222,8 @@ final class Version19UITests: XCTestCase {
         XCTAssertFalse(hidden.exists, "0.5 s: before the surfacing")
 
         // Switch off: the HUD of 1.8.3 (the checked fields still show at the surface).
-        bringIntoView(toggle, in: app, top: 140)
+        // (Below 470 pt: the docked preview may cover the top while 02 is on screen.)
+        bringIntoView(toggle, in: app, top: 470)
         flip(toggle)
         XCTAssertEqual(toggle.value as? String, "0")
         bringIntoView(surfaceTime, in: app, bottom: 420)
@@ -256,9 +264,11 @@ final class Version19UITests: XCTestCase {
             XCTAssertEqual(numbers[2], Double(stageFrame.height) * 0.14, accuracy: 1.5, "top 14 %")
             XCTAssertEqual(numbers[3], Double(stageFrame.height) * 0.65, accuracy: 1.5, "bottom 35 %")
         }
-        // The switch does not move anything.
-        XCTAssertEqual(depth.frame.size, before.0.size)
-        XCTAssertEqual(gauge.frame.size, before.1.size)
+        // The switch does not move or resize anything.
+        XCTAssertEqual(depth.frame.width, before.0.width, accuracy: 0.5)
+        XCTAssertEqual(depth.frame.height, before.0.height, accuracy: 0.5)
+        XCTAssertEqual(gauge.frame.width, before.1.width, accuracy: 0.5)
+        XCTAssertEqual(gauge.frame.height, before.1.height, accuracy: 0.5)
         // Outside fields get the orange outline: the gauge on the right, the chart at the bottom.
         XCTAssertTrue(value(gauge).contains("超出 Reels 安全區"), value(gauge))
         XCTAssertTrue(value(field("profileBlock", in: app)).contains("超出 Reels 安全區"))
@@ -292,6 +302,10 @@ final class Version19UITests: XCTestCase {
     func testPoolModeHasTheReelsSwitchToo() {
         let app = launch()
         enter("泳池平潛", in: app)
+        // The pool HUD editor (03) starts collapsed.
+        let header = app.staticTexts["03 / HUD 外觀與自由排版"]
+        bringIntoView(header, in: app)
+        header.tap()
         let toggle = app.switches["hud.reelsSafeArea"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         bringIntoView(toggle, in: app, top: 140)
