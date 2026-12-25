@@ -64,6 +64,17 @@ final class Version19UITests: XCTestCase {
         add(shot)
     }
 
+    /// The decimal keyboard has no return key; a small scroll closes it.
+    private func closeKeyboard(_ app: XCUIApplication) {
+        for _ in 0..<3 where app.keyboards.count > 0 {
+            let window = app.windows.firstMatch.frame
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: 8, dy: window.minY + 300))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: window.minY + 330)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+    }
+
     /// Taps a switch and waits for its value to change (tapped again once if the first tap
     /// landed while the page was still settling).
     private func flip(_ toggle: XCUIElement) {
@@ -222,8 +233,12 @@ final class Version19UITests: XCTestCase {
         XCTAssertFalse(hidden.exists, "0.5 s: before the surfacing")
 
         // Switch off: the HUD of 1.8.3 (the checked fields still show at the surface).
-        // (Below 470 pt: the docked preview may cover the top while 02 is on screen.)
+        // The depth field's keyboard is still up: close it first (a tap would land on the
+        // keyboard), then keep the switch below 470 pt (the docked preview may cover the top).
+        closeKeyboard(app)
+        XCTAssertEqual(app.keyboards.count, 0, "keyboard closed")
         bringIntoView(toggle, in: app, top: 470)
+        print("[v2-ui] switch off: switch at \(toggle.frame), keyboards \(app.keyboards.count)")
         flip(toggle)
         XCTAssertEqual(toggle.value as? String, "0")
         bringIntoView(surfaceTime, in: app, bottom: 420)
