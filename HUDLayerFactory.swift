@@ -350,6 +350,9 @@ final class HUDLayerTracks: NSObject {
     var positions: [CGPoint] = []
     /// Shown only inside this range (video seconds); nil = always.
     var visibleRange: ClosedRange<Double>?
+    /// 1.9 (V2 item 02), on the HUD's root layer: no HUD at all from this video time on
+    /// (「出水後隱藏所有數據」); nil = the HUD shows as before.
+    var hiddenFrom: Double?
     /// Builds the layer's attributed text from a value (a value with its unit); nil for
     /// plain text, whose font and colour are kept by `setString`.
     var format: ((String) -> NSAttributedString)?

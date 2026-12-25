@@ -50,6 +50,8 @@ struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {
     var discipline: String
     /// 字體顏色、陰影、對比 of each field; fields without an entry keep their original look.
     var styles: [String: HUDItemStyle]
+    /// 1.9 (V2 item 03): 「顯示 Reels 安全區」 on the editing stage (never in the export).
+    var showsReelsSafeArea: Bool
 
     init() {
         // A value with its label is placed by the block's centre.
@@ -78,6 +80,7 @@ struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {
         identityScale = 0.80
         discipline = "DYNB"
         styles = [:]
+        showsReelsSafeArea = false
     }
 
     /// Settings saved by older versions have no `styles`: missing values fall back to the
@@ -96,6 +99,8 @@ struct PoolHUDSettings: Codable, Equatable, HUDPresetSettings {
         identityScale = try c.decodeIfPresent(Double.self, forKey: .identityScale) ?? defaults.identityScale
         discipline = try c.decodeIfPresent(String.self, forKey: .discipline) ?? defaults.discipline
         styles = (try? c.decodeIfPresent([String: HUDItemStyle].self, forKey: .styles)) ?? [:]
+        // 1.9: older settings have no Reels switch: off.
+        showsReelsSafeArea = (try? c.decodeIfPresent(Bool.self, forKey: .showsReelsSafeArea)) ?? false
     }
 
     /// Loads saved pool settings. On first use the athlete name and flag are taken

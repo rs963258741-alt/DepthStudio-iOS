@@ -10,10 +10,15 @@ struct PoolHUDOverlay: View {
     @Binding var settings: PoolHUDSettings
     @Binding var selectedItem: String
     let isEditing: Bool
+    /// 1.9 (V2 item 03): the Reels safe area guide of the editing stage (never in the
+    /// floating preview or the export). Fields outside it get an orange outline.
+    var showsSafeArea = false
 
     @State private var dragOrigins: [String: HUDPoint] = [:]
     @State private var liveDrag: HUDLiveDrag?
     @State private var lastSave = Date.distantPast
+    /// Unscaled sizes of the fields, measured only while the Reels guide is on.
+    @State private var itemSizes: [String: CGSize] = [:]
 
     private let cyan = HUDColor.cyan.swiftUI
 
@@ -22,6 +27,9 @@ struct PoolHUDOverlay: View {
             let size = proxy.size
             let unit = HUDMetrics.unit(for: size)
             ZStack(alignment: .topLeading) {
+                if showsSafeArea {
+                    ReelsSafeAreaGuide(size: size)
+                }
                 if isEditing, let selected = position(of: selectedItem) {
                     HUDSnapGuides(size: size, point: selected, verticalOffset: settings.verticalOffset)
                 }
@@ -31,12 +39,22 @@ struct PoolHUDOverlay: View {
                         && (!PoolHUDItemDefinition.liveIDs.contains(definition.id) || reading != nil) {
                         let point = position(of: definition.id) ?? HUDPoint(x: 50, y: 50)
                         let transform = settings.transforms[definition.id] ?? HUDTransform()
+                        let outside = showsSafeArea && isOutsideSafeArea(definition.id, point: point, transform: transform, size: size)
                         hudItem(definition.id, size: size, unit: unit)
+                            .modifier(HUDSizeReader(active: showsSafeArea) { itemSizes[definition.id] = $0 })
                             .overlay {
                                 if isEditing && selectedItem == definition.id {
                                     RoundedRectangle(cornerRadius: 5)
                                         .stroke(cyan.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                                         .padding(-5)
+                                        .allowsHitTesting(false)
+                                }
+                            }
+                            .overlay {
+                                if outside {
+                                    Rectangle()
+                                        .stroke(ReelsSafeArea.warningColor,
+                                                lineWidth: 1.5 / max(0.2, CGFloat(settings.fontScale * transform.scale)))
                                         .allowsHitTesting(false)
                                 }
                             }
@@ -48,7 +66,7 @@ struct PoolHUDOverlay: View {
                             .allowsHitTesting(isEditing)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel(definition.title)
-                            .accessibilityValue(accessibilityText(definition.id))
+                            .accessibilityValue(accessibilityText(definition.id) + (outside ? "｜超出 Reels 安全區" : ""))
                             .accessibilityIdentifier("hud.\(definition.id)")
                             .position(
                                 x: size.width * CGFloat(point.x / 100),
@@ -136,6 +154,23 @@ struct PoolHUDOverlay: View {
     private func position(of id: String) -> HUDPoint? {
         if let liveDrag, liveDrag.id == id { return liveDrag.point }
         return settings.positions[id]
+    }
+
+    /// 1.9 (V2 item 03): true when the field's whole rotated box is not inside the Reels safe area.
+    private func isOutsideSafeArea(_ id: String, point: HUDPoint, transform: HUDTransform, size: CGSize) -> Bool {
+        let base: CGSize
+        if id == "profileBlock" {
+            base = CGSize(width: size.width * 0.91, height: size.height * 0.18)
+        } else if let measured = itemSizes[id] {
+            base = measured
+        } else {
+            return false
+        }
+        let k = CGFloat(settings.fontScale * transform.scale)
+        let center = CGPoint(x: size.width * CGFloat(point.x / 100),
+                             y: size.height * CGFloat(min(100, max(0, point.y + settings.verticalOffset)) / 100))
+        return !ReelsSafeArea.contains(center: center, size: CGSize(width: base.width * k, height: base.height * k),
+                                       rotationDegrees: transform.rotation, in: size)
     }
 
     private func moveItem(_ id: String, by translation: CGSize, size: CGSize, ended: Bool) {

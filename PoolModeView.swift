@@ -77,6 +77,8 @@ struct PoolModeView: View {
     private var stageRatio: CGFloat {
         playback.hasVideo ? outputAspect.ratio(source: playback.videoAspect) : 9.0 / 16.0
     }
+    /// 1.9 (V2 item 03): the Reels guide is drawn on a 9:16 stage only.
+    private var showsReelsGuide: Bool { hudSettings.showsReelsSafeArea && ReelsSafeArea.applies(toRatio: stageRatio) }
     private var showsDockedPreview: Bool {
         playback.hasVideo && previewScrolledAway && timelineFillsScreen && !showingFloatingPreview && !keyboardShown
     }
@@ -301,7 +303,8 @@ struct PoolModeView: View {
                     timeline: timeline,
                     settings: $hudSettings,
                     selectedHUDItem: $selectedHUDItem,
-                    isEditing: isEditingLayout
+                    isEditing: isEditingLayout,
+                    showsSafeArea: showsReelsGuide
                 )
                 .aspectRatio(stageRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
@@ -332,7 +335,8 @@ struct PoolModeView: View {
                             timeline: timeline,
                             settings: $hudSettings,
                             selectedItem: $selectedHUDItem,
-                            isEditing: isEditingLayout
+                            isEditing: isEditingLayout,
+                            showsSafeArea: showsReelsGuide
                         )
                     }
                     .frame(width: proxy.size.width, height: proxy.size.height)
@@ -567,6 +571,7 @@ struct PoolModeView: View {
                 sliderRow("HUD 透明度", value: $hudSettings.opacity, range: 0.2...1.0, suffix: "%", multiplier: 100, id: "hud.opacitySlider")
                 sliderRow("HUD 字體大小", value: $hudSettings.fontScale, range: 0.7...1.4, suffix: "%", multiplier: 100, id: "hud.fontScaleSlider")
                 sliderRow("HUD 整體垂直偏移", value: $hudSettings.verticalOffset, range: -15...25, suffix: "%")
+                reelsSwitch
                 HStack {
                     Button("恢復預設位置") { hudSettings.resetLayout() }
                         .buttonStyle(.bordered).tint(DepthStudioColors.cyan)
@@ -880,6 +885,26 @@ struct PoolModeView: View {
             .background(DepthStudioColors.background, in: RoundedRectangle(cornerRadius: 8))
     }
 
+    /// 1.9 (V2 item 03): 「顯示 Reels 安全區」 (editing aid; never in the export).
+    private var reelsSwitch: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $hudSettings.showsReelsSafeArea) {
+                Label(ReelsSafeArea.title, systemImage: "rectangle.dashed")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(DepthStudioColors.cyan)
+            .accessibilityIdentifier("hud.reelsSafeArea")
+            Text("以細框標示建議擺放區，避開 Reels 頂部標題、右側按鈕與底部帳號、說明文字；超出的欄位以橘色外框提醒，仍可自由拖曳。只在編輯時顯示，不會輸出到影片。")
+                .font(.caption2).foregroundStyle(.secondary)
+                .helpText()
+            if hudSettings.showsReelsSafeArea && !ReelsSafeArea.applies(toRatio: stageRatio) {
+                Text(ReelsSafeArea.otherRatioHint)
+                    .font(.caption).foregroundStyle(.orange)
+                    .accessibilityIdentifier("hud.reelsRatioHint")
+            }
+        }
+    }
+
     private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
                            suffix: String, multiplier: Double = 1, id: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1121,6 +1146,8 @@ private struct PoolStageView: View {
     @Binding var settings: PoolHUDSettings
     @Binding var selectedHUDItem: String
     let isEditing: Bool
+    /// 1.9: the Reels safe area guide (editing aid, 9:16 only).
+    var showsSafeArea = false
 
     var body: some View {
         ZStack {
@@ -1131,7 +1158,8 @@ private struct PoolStageView: View {
                 timeline: timeline,
                 settings: $settings,
                 selectedItem: $selectedHUDItem,
-                isEditing: isEditing
+                isEditing: isEditing,
+                showsSafeArea: showsSafeArea
             )
         }
     }

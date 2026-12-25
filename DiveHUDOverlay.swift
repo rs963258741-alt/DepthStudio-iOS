@@ -20,10 +20,22 @@ struct DiveHUDOverlay: View {
     /// 1.8.1: the dive's declared depth and Early Turn (02); the yellow mark shows from the
     /// turn to the end of the dive (`showsTurn(at:)`, the same rule as the export).
     var turnPlan: EarlyTurnPlan = .none
+    /// 1.9 (V2 item 02): 「出水後隱藏所有數據」 is on and this frame is at or after the
+    /// surfacing: no field is drawn (their switches are kept). The Reels guide stays.
+    var hidesAll = false
+    /// 1.9 (V2 item 03): the Reels safe area guide of the editing stage (never in the
+    /// floating preview or the export). Fields outside it get an orange outline.
+    var showsSafeArea = false
 
     @State private var dragOrigins: [String: HUDPoint] = [:]
     @State private var liveDrag: HUDLiveDrag?
     @State private var lastSave = Date.distantPast
+    /// 1.9: the depth chart while a handle or a pinch resizes it (saved every 0.12 s and at the end).
+    @State private var liveResize: HUDLiveResize?
+    @State private var resizeStart: DepthProfileResize?
+    @State private var pinchStart: HUDTransform?
+    /// Unscaled sizes of the fields, measured only while the Reels guide is on.
+    @State private var itemSizes: [String: CGSize] = [:]
 
     private let cyan = HUDColor.cyan.swiftUI
 
@@ -32,38 +44,34 @@ struct DiveHUDOverlay: View {
             let size = proxy.size
             let unit = HUDMetrics.unit(for: size)
             ZStack(alignment: .topLeading) {
-                if isEditing, let selected = position(of: selectedItem) {
-                    HUDSnapGuides(size: size, point: selected, verticalOffset: settings.verticalOffset)
+                if showsSafeArea {
+                    ReelsSafeAreaGuide(size: size)
                 }
+                if hidesAll {
+                    // An (invisible) element so VoiceOver and the UI tests can tell.
+                    Color.white.opacity(0.001)
+                        .frame(width: 1, height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel("出水後已隱藏所有數據")
+                        .accessibilityIdentifier("hud.hiddenAfterSurfacing")
+                } else {
+                    if isEditing, let selected = position(of: selectedItem) {
+                        HUDSnapGuides(size: size, point: selected, verticalOffset: settings.verticalOffset)
+                    }
 
-                ForEach(HUDItemDefinition.drawOrder) { definition in
-                    if (settings.visibility[definition.id] ?? true) && !hiddenIDs.contains(definition.id)
-                        && (!HUDItemDefinition.liveIDs.contains(definition.id) || reading != nil) {
-                        let point = position(of: definition.id) ?? HUDPoint(x: 50, y: 50)
-                        let transform = settings.transforms[definition.id] ?? HUDTransform()
-                        hudItem(definition.id, size: size, unit: unit)
-                            .overlay {
-                                if isEditing && selectedItem == definition.id {
-                                    RoundedRectangle(cornerRadius: 5)
-                                        .stroke(cyan.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                                        .padding(-5)
-                                        .allowsHitTesting(false)
-                                }
-                            }
-                            .modifier(HUDHitArea(padding: isEditing && !HUDDragTuning.largeIDs.contains(definition.id) ? HUDDragTuning.hitPadding : 0))
-                            .scaleEffect(settings.fontScale * transform.scale)
-                            .rotationEffect(.degrees(transform.rotation))
-                            .opacity(settings.opacity)
-                            .highPriorityGesture(dragGesture(id: definition.id, size: size))
-                            .allowsHitTesting(isEditing)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(definition.title)
-                            .accessibilityValue(accessibilityText(definition.id))
-                            .accessibilityIdentifier("hud.\(definition.id)")
-                            .position(
-                                x: size.width * CGFloat(point.x / 100),
-                                y: size.height * CGFloat(min(100, max(0, point.y + settings.verticalOffset)) / 100)
-                            )
+                    ForEach(HUDItemDefinition.drawOrder) { definition in
+                        if isShown(definition.id) {
+                            itemView(definition, size: size, unit: unit)
+                        }
+                    }
+
+                    if isEditing, selectedItem == "profileBlock", isShown("profileBlock") {
+                        let box = shownProfileBox(size: size)
+                        HUDResizeHandles(center: box.center, size: box.size,
+                                         rotationDegrees: transform(of: "profileBlock").rotation) { handle, translation, ended in
+                            resizeProfile(handle, by: translation, size: size, ended: ended)
+                        }
                     }
                 }
             }
@@ -73,16 +81,65 @@ struct DiveHUDOverlay: View {
         .accessibilityElement(children: .contain)
     }
 
+    private func isShown(_ id: String) -> Bool {
+        (settings.visibility[id] ?? true) && !hiddenIDs.contains(id)
+            && (!HUDItemDefinition.liveIDs.contains(id) || reading != nil)
+    }
+
     @ViewBuilder
-    private func hudItem(_ id: String, size: CGSize, unit: CGFloat) -> some View {
+    private func itemView(_ definition: HUDItemDefinition, size: CGSize, unit: CGFloat) -> some View {
+        let id = definition.id
+        let point = position(of: id) ?? HUDPoint(x: 50, y: 50)
+        let transform = self.transform(of: id)
+        let outside = showsSafeArea && isOutsideSafeArea(id, point: point, transform: transform, size: size)
+        let k = CGFloat(settings.fontScale * transform.scale)
+        hudItem(definition.id, size: size, unit: unit, transform: transform)
+            .modifier(HUDSizeReader(active: showsSafeArea) { itemSizes[id] = $0 })
+            .overlay {
+                if isEditing && selectedItem == id && id != "profileBlock" {
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(cyan.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .padding(-5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .overlay {
+                if outside {
+                    // 1.9 (V2 item 03): the whole rotated field is not inside the Reels safe area.
+                    Rectangle()
+                        .stroke(ReelsSafeArea.warningColor, lineWidth: 1.5 / max(0.2, k))
+                        .allowsHitTesting(false)
+                }
+            }
+            .modifier(HUDHitArea(padding: isEditing && !HUDDragTuning.largeIDs.contains(id) ? HUDDragTuning.hitPadding : 0))
+            .scaleEffect(k)
+            .rotationEffect(.degrees(transform.rotation))
+            .opacity(settings.opacity)
+            .highPriorityGesture(dragGesture(id: id, size: size))
+            .simultaneousGesture(pinchGesture(id: id), including: id == "profileBlock" ? .all : .subviews)
+            .allowsHitTesting(isEditing)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(definition.title)
+            .accessibilityValue(accessibilityText(id) + (outside ? "｜超出 Reels 安全區" : ""))
+            .accessibilityIdentifier("hud.\(definition.id)")
+            .position(
+                x: size.width * CGFloat(point.x / 100),
+                y: size.height * CGFloat(min(100, max(0, point.y + settings.verticalOffset)) / 100)
+            )
+    }
+
+    @ViewBuilder
+    private func hudItem(_ id: String, size: CGSize, unit: CGFloat, transform: HUDTransform) -> some View {
         let style = settings.style(for: id)
         switch id {
         case "identityGroup":
             HUDIdentityView(name: settings.displayName, type: settings.divingType, countryID: settings.country,
                             identityScale: settings.identityScale, style: style, unit: unit)
         case "profileBlock":
-            DepthProfileChart(samples: samples, reading: reading, maximumDepth: maximumDepth, unit: unit, style: style)
-                .frame(width: size.width * 0.91, height: size.height * 0.18)
+            let box = DepthProfileBox.size(for: transform, in: size)
+            DepthProfileChart(samples: samples, reading: reading, maximumDepth: maximumDepth, unit: unit, style: style,
+                              reference: DepthProfileBox.reference(in: size))
+                .frame(width: box.width, height: box.height)
                 .shadow(color: style.accent(.cyan).swiftUI.opacity(style.glowOpacity(HUDChartColors.glow)),
                         radius: HUDChartColors.glowRadius * HUDMetrics.point(unit: unit))
                 .hudDropShadow(style, point: HUDMetrics.point(unit: unit))
@@ -122,6 +179,11 @@ struct DiveHUDOverlay: View {
                 + (geometry.declared.map { "｜\(DepthGaugeGeometry.declaredText($0))" } ?? "")
                 + (geometry.earlyTurn.map { "｜Early Turn \(DepthGaugeGeometry.earlyTurnText($0))" } ?? "")
         }
+        if id == "profileBlock" {
+            // 1.9: the chart's own width and height (percent of the frame, before 字體大小 × 大小).
+            let f = DepthProfileBox.fractions(of: transform(of: id))
+            return String(format: "寬 %.1f%%｜高 %.1f%%", f.width * 100, f.height * 100)
+        }
         guard let spec = DiveVideoExporter.textSpec(for: id, maximumDepth: maximumDepth, deviceName: deviceName) else { return "" }
         let text = reading.flatMap { spec.live?($0) } ?? previewText(id, spec: spec)
         return spec.unit.map { "\(text) \($0)" } ?? text
@@ -143,15 +205,63 @@ struct DiveHUDOverlay: View {
             .onEnded { value in moveItem(id, by: value.translation, size: size, ended: true) }
     }
 
-    /// Where a field is drawn: its live position while it is dragged, else the saved one.
+    /// 1.9 (V2 item 01): two fingers on the selected depth chart scale it with its ratio
+    /// (the same uniform 大小 as the slider and the corner handles). Other fields ignore it.
+    private func pinchGesture(id: String) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in pinch(id, magnification: value.magnification, ended: false) }
+            .onEnded { value in pinch(id, magnification: value.magnification, ended: true) }
+    }
+
+    /// Where a field is drawn: its live position while it is dragged or resized, else the saved one.
     private func position(of id: String) -> HUDPoint? {
+        if let liveResize, liveResize.id == id { return liveResize.point }
         if let liveDrag, liveDrag.id == id { return liveDrag.point }
         return settings.positions[id]
+    }
+
+    /// A field's size and rotation: live while the chart is resized, else the saved one.
+    private func transform(of id: String) -> HUDTransform {
+        if let liveResize, liveResize.id == id { return liveResize.transform }
+        return settings.transforms[id] ?? HUDTransform()
+    }
+
+    /// The depth chart's centre and shown size on the stage (where the handles go).
+    private func shownProfileBox(size: CGSize) -> (center: CGPoint, size: CGSize) {
+        let point = position(of: "profileBlock") ?? HUDPoint(x: 50, y: 89)
+        let transform = self.transform(of: "profileBlock")
+        let base = DepthProfileBox.size(for: transform, in: size)
+        let k = CGFloat(settings.fontScale * transform.scale)
+        let center = CGPoint(x: size.width * CGFloat(point.x / 100),
+                             y: size.height * CGFloat(min(100, max(0, point.y + settings.verticalOffset)) / 100))
+        return (center, CGSize(width: base.width * k, height: base.height * k))
+    }
+
+    /// True when the field's whole rotated box is not inside the Reels safe area.
+    private func isOutsideSafeArea(_ id: String, point: HUDPoint, transform: HUDTransform, size: CGSize) -> Bool {
+        let base: CGSize
+        if id == "profileBlock" {
+            base = DepthProfileBox.size(for: transform, in: size)
+        } else if let measured = itemSizes[id] {
+            base = measured
+        } else {
+            return false
+        }
+        let k = CGFloat(settings.fontScale * transform.scale)
+        let center = CGPoint(x: size.width * CGFloat(point.x / 100),
+                             y: size.height * CGFloat(min(100, max(0, point.y + settings.verticalOffset)) / 100))
+        return !ReelsSafeArea.contains(center: center, size: CGSize(width: base.width * k, height: base.height * k),
+                                       rotationDegrees: transform.rotation, in: size)
     }
 
     private func moveItem(_ id: String, by translation: CGSize, size: CGSize, ended: Bool) {
         guard isEditing, size.width > 0, size.height > 0 else { return }
         if selectedItem != id { selectedItem = id }
+        // Two fingers on the chart scale it; the first finger must not move it meanwhile.
+        if pinchStart != nil {
+            if ended { finishDrag(id) }
+            return
+        }
         // A touch without movement only selects (no snapping jump).
         guard abs(translation.width) >= 0.5 || abs(translation.height) >= 0.5 else {
             if ended { finishDrag(id) }
@@ -181,6 +291,69 @@ struct DiveHUDOverlay: View {
     private func finishDrag(_ id: String) {
         dragOrigins[id] = nil
         liveDrag = nil
+    }
+
+    /// 1.9 (V2 item 01): a handle of the depth chart. Edges change only the width or only the
+    /// height (the opposite side stays, in the chart's own axes, also when it is rotated);
+    /// corners scale it with its ratio.
+    private func resizeProfile(_ handle: HUDResizeHandle, by translation: CGSize, size: CGSize, ended: Bool) {
+        let id = "profileBlock"
+        guard isEditing, size.width > 0, size.height > 0 else { return }
+        if resizeStart == nil {
+            resizeStart = DepthProfileResize(frame: size, fontScale: settings.fontScale,
+                                             start: settings.transforms[id] ?? HUDTransform(),
+                                             startPoint: settings.positions[id] ?? HUDPoint(x: 50, y: 89))
+        }
+        guard let start = resizeStart else { return }
+        let result = start.apply(handle, translation: translation)
+        storeResize(id, transform: result.transform, point: result.point, ended: ended)
+        if ended { resizeStart = nil }
+    }
+
+    private func pinch(_ id: String, magnification: CGFloat, ended: Bool) {
+        guard isEditing, id == "profileBlock", magnification.isFinite, magnification > 0 else { return }
+        if selectedItem != id { selectedItem = id }
+        if pinchStart == nil { pinchStart = settings.transforms[id] ?? HUDTransform() }
+        guard let start = pinchStart else { return }
+        var transform = start
+        transform.scale = min(DepthProfileResize.scaleRange.upperBound,
+                              max(DepthProfileResize.scaleRange.lowerBound, start.scale * Double(magnification)))
+        storeResize(id, transform: transform, point: settings.positions[id] ?? HUDPoint(x: 50, y: 89), ended: ended)
+        if ended { pinchStart = nil }
+    }
+
+    private func storeResize(_ id: String, transform: HUDTransform, point: HUDPoint, ended: Bool) {
+        liveResize = HUDLiveResize(id: id, transform: transform, point: point)
+        let now = Date()
+        if ended || now.timeIntervalSince(lastSave) >= HUDDragTuning.saveInterval {
+            if settings.transforms[id] != transform { settings.transforms[id] = transform }
+            if settings.positions[id] != point { settings.positions[id] = point }
+            lastSave = now
+        }
+        if ended { liveResize = nil }
+    }
+}
+
+/// The depth chart while it is resized (1.9).
+struct HUDLiveResize: Equatable {
+    var id: String
+    var transform: HUDTransform
+    var point: HUDPoint
+}
+
+/// Reports a view's size, only while `active` (1.9: the Reels check needs the fields' sizes;
+/// reading them all the time would redraw the overlay whenever a value's width changes).
+struct HUDSizeReader: ViewModifier {
+    let active: Bool
+    let onChange: (CGSize) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if active {
+            content.onGeometryChange(for: CGSize.self) { $0.size } action: { onChange($0) }
+        } else {
+            content
+        }
     }
 }
 
@@ -229,10 +402,30 @@ struct DepthProfileGeometry {
     let maximumDepth: Double
     let size: CGSize            // chart size
     let unit: CGFloat           // HUDMetrics.unit of the whole frame
+    /// 1.9 (V2 item 01): the chart's default size (`DepthProfileBox.reference`). The depth
+    /// label column and the time row keep their room from it when the box gets its own
+    /// width or height; equal to `size` (the default box) it is the 1.x layout exactly.
+    var reference: CGSize
+
+    init(samples: [DiveSample], maximumDepth: Double, size: CGSize, unit: CGFloat, reference: CGSize? = nil) {
+        self.samples = samples
+        self.maximumDepth = maximumDepth
+        self.size = size
+        self.unit = unit
+        self.reference = reference ?? size
+    }
 
     var plot: CGRect {
-        CGRect(x: size.width * 0.135, y: size.height * 0.06, width: size.width * 0.84, height: size.height * 0.70)
+        CGRect(x: reference.width * 0.135, y: reference.height * 0.06,
+               width: max(1, size.width - reference.width * (0.135 + 0.025)),
+               height: max(1, size.height - reference.height * (0.06 + 0.24)))
     }
+    /// Centre x of the depth labels, and their box width.
+    var depthLabelX: CGFloat { reference.width * 0.06 }
+    var depthLabelWidth: CGFloat { reference.width * 0.12 }
+    /// Centre y of the time labels (0.91 of the default height from the top), and their box width.
+    var timeLabelY: CGFloat { size.height - reference.height * 0.09 }
+    var timeLabelWidth: CGFloat { reference.width * 0.2 }
     var first: Double { samples.first?.elapsedSeconds ?? 0 }
     var last: Double { max(samples.last?.elapsedSeconds ?? 0, first + 0.001) }
     var depthLimit: Double { max(10, (maximumDepth / 10).rounded(.up) * 10) }
@@ -266,13 +459,15 @@ private struct DepthProfileChart: View {
     let maximumDepth: Double
     let unit: CGFloat
     let style: HUDItemStyle
+    /// 1.9: the chart's default size in this frame (`DepthProfileBox.reference`).
+    var reference: CGSize? = nil
 
     var body: some View {
         GeometryReader { geometry in
             Canvas { context, size in
                 guard samples.count >= 2 else { return }
                 let chart = DepthProfileGeometry(samples: samples.sorted { $0.elapsedSeconds < $1.elapsedSeconds },
-                                                 maximumDepth: maximumDepth, size: size, unit: unit)
+                                                 maximumDepth: maximumDepth, size: size, unit: unit, reference: reference)
                 let plot = chart.plot
                 let pt = chart.point
                 let curveColor = style.accent(.chartCyan).swiftUI
@@ -286,7 +481,7 @@ private struct DepthProfileChart: View {
                     var line = Path(); line.move(to: CGPoint(x: plot.minX, y: y)); line.addLine(to: CGPoint(x: plot.maxX, y: y))
                     context.stroke(line, with: .color(gridColor), style: gridStyle)
                     context.draw(Text("\(Int(depth))m").font(.system(size: chart.depthLabelFont, weight: .semibold)).foregroundColor(depthLabelColor),
-                                 at: CGPoint(x: size.width * 0.06, y: y))
+                                 at: CGPoint(x: chart.depthLabelX, y: y))
                 }
 
                 for part in 1...3 {
@@ -294,7 +489,7 @@ private struct DepthProfileChart: View {
                     var line = Path(); line.move(to: CGPoint(x: x, y: plot.minY)); line.addLine(to: CGPoint(x: x, y: plot.maxY))
                     context.stroke(line, with: .color(gridColor), style: gridStyle)
                     context.draw(Text(chart.timeLabel(part: part)).font(.system(size: chart.timeLabelFont, weight: .semibold, design: .monospaced)).foregroundColor(timeLabelColor),
-                                 at: CGPoint(x: x, y: size.height * 0.91))
+                                 at: CGPoint(x: x, y: chart.timeLabelY))
                 }
 
                 var curve = Path()

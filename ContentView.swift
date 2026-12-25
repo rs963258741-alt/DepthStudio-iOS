@@ -145,6 +145,19 @@ struct ContentView: View {
     private var stillReadingTime: Double { manualProfile.map { $0.bottomTime - $0.startTime } ?? 11.8 }
     /// Video time → dive time for the HUD: the watch sync, or (manual nodes) video − t₀.
     private var currentSync: TimelineSync { manualProfile?.sync ?? syncState.timelineSync }
+    /// 1.9 (V2 item 02): the surfacing in video time — the manual 「回到水面」 node, or the
+    /// selected dive's surfacing through the current sync (every sync mode); nil when there
+    /// is no reliable end.
+    private var surfacingVideoTime: Double? {
+        if dataSource == .manual { return manualProfile?.surfaceTime }
+        guard let record = diveRecord else { return nil }
+        return DiveSurfacing.videoTime(samples: record.samples, sync: self.currentSync)
+    }
+    /// From this video time on, the whole HUD is hidden (preview and export); nil while the
+    /// switch is off or the surfacing is unknown (the HUD then shows as before).
+    private var hudHideTime: Double? { hudSettings.hidesAfterSurfacing ? surfacingVideoTime : nil }
+    /// 1.9 (V2 item 03): the Reels guide is drawn on a 9:16 stage only.
+    private var showsReelsGuide: Bool { hudSettings.showsReelsSafeArea && ReelsSafeArea.applies(toRatio: stageRatio) }
     private var showsDockedPreview: Bool {
         playback.hasVideo && previewScrolledAway && syncFillsScreen && !showingFloatingPreview && !keyboardShown
     }
@@ -197,7 +210,8 @@ struct ContentView: View {
                         deviceName: deviceName,
                         settings: hudSettings,
                         hiddenIDs: hiddenHUDIDs,
-                        turnPlan: turnPlan
+                        turnPlan: turnPlan,
+                        hideHUDFrom: hudHideTime
                     )
                 }
                 .padding(.top, 6)
@@ -220,7 +234,8 @@ struct ContentView: View {
                         deviceName: deviceName,
                         settings: hudSettings,
                         hiddenIDs: hiddenHUDIDs,
-                        turnPlan: turnPlan
+                        turnPlan: turnPlan,
+                        hideHUDFrom: hudHideTime
                     )
                 }
                 .transition(.opacity)
@@ -376,7 +391,9 @@ struct ContentView: View {
                     selectedHUDItem: $selectedHUDItem,
                     isEditing: isEditingLayout,
                     hiddenIDs: hiddenHUDIDs,
-                    turnPlan: turnPlan
+                    turnPlan: turnPlan,
+                    hideHUDFrom: hudHideTime,
+                    showsSafeArea: showsReelsGuide
                 )
                 .aspectRatio(stageRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
@@ -412,7 +429,8 @@ struct ContentView: View {
                                 selectedItem: $selectedHUDItem,
                                 isEditing: isEditingLayout,
                                 hiddenIDs: hiddenHUDIDs,
-                                turnPlan: turnPlan
+                                turnPlan: turnPlan,
+                                showsSafeArea: showsReelsGuide
                             )
                         }
                     }
@@ -492,6 +510,11 @@ struct ContentView: View {
                     Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
                     DepthGaugeOptionsEditor(mirrored: $hudSettings.gaugeMirrored)
                 }
+                if selectedHUDItem == "profileBlock" {
+                    Text("排版開啟時，拖曳曲線左右兩邊的中點只改寬度、上下兩邊的中點只改高度（另一邊固定）；拖曳角點或雙指縮放維持比例。")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .helpText()
+                }
 
                 Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
                 HUDStyleEditor(itemTitle: HUDItemDefinition.all.first { $0.id == selectedHUDItem }?.title ?? "",
@@ -503,6 +526,7 @@ struct ContentView: View {
                 sliderRow("HUD 透明度", value: $hudSettings.opacity, range: 0.2...1.0, suffix: "%", multiplier: 100, id: "hud.opacitySlider")
                 sliderRow("HUD 字體大小", value: $hudSettings.fontScale, range: 0.7...1.4, suffix: "%", multiplier: 100, id: "hud.fontScaleSlider")
                 sliderRow("HUD 整體垂直偏移", value: $hudSettings.verticalOffset, range: -15...25, suffix: "%")
+                surfacingAndReelsSwitches
                 HStack {
                     Button("恢復預設位置") {
                         hudSettings.resetLayout()
@@ -861,6 +885,47 @@ struct ContentView: View {
         .contentShape(RoundedRectangle(cornerRadius: 14))
     }
 
+    /// 1.9 (V2 items 02 and 03): the global switches of 03.
+    private var surfacingAndReelsSwitches: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $hudSettings.hidesAfterSurfacing) {
+                Label(DiveSurfacing.switchTitle, systemImage: "eye.slash")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(DepthStudioColors.cyan)
+            .accessibilityIdentifier("hud.hideAfterSurfacing")
+            Text("開啟後，從出水時間起整組 HUD 立即消失，影片與原音繼續播放；各欄位的顯示勾選不變。")
+                .font(.caption2).foregroundStyle(.secondary)
+                .helpText()
+            if hudSettings.hidesAfterSurfacing {
+                if let time = surfacingVideoTime {
+                    Text("出水時間：影片 \(DiveSurfacing.clock(time))")
+                        .font(.caption.monospacedDigit()).foregroundStyle(DepthStudioColors.muted)
+                        .accessibilityIdentifier("hud.surfacingTime")
+                } else {
+                    Label(DiveSurfacing.unknownMessage, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                        .accessibilityIdentifier("hud.surfacingUnknown")
+                }
+            }
+
+            Toggle(isOn: $hudSettings.showsReelsSafeArea) {
+                Label(ReelsSafeArea.title, systemImage: "rectangle.dashed")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .tint(DepthStudioColors.cyan)
+            .accessibilityIdentifier("hud.reelsSafeArea")
+            Text("以細框標示建議擺放區，避開 Reels 頂部標題、右側按鈕與底部帳號、說明文字；超出的欄位以橘色外框提醒，仍可自由拖曳。只在編輯時顯示，不會輸出到影片。")
+                .font(.caption2).foregroundStyle(.secondary)
+                .helpText()
+            if hudSettings.showsReelsSafeArea && !ReelsSafeArea.applies(toRatio: stageRatio) {
+                Text(ReelsSafeArea.otherRatioHint)
+                    .font(.caption).foregroundStyle(.orange)
+                    .accessibilityIdentifier("hud.reelsRatioHint")
+            }
+        }
+    }
+
     private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
                            suffix: String, multiplier: Double = 1, id: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1072,6 +1137,8 @@ struct ContentView: View {
         for id in hiddenHUDIDs { exported.visibility[id] = false }
         var settings = DiveExportSettings(hudSettings: exported, deviceName: record.computerModel ?? "DEPTH STUDIO")
         settings.turnPlan = turnPlan
+        // 1.9: the same surfacing time as the preview (fixed for this export).
+        settings.hideHUDFrom = hudHideTime
         let samples = record.samples
         let maximumDepth = self.maximumDepth
         exportJobs.start(mode: .dive, outputURL: destination, originalName: originalName,

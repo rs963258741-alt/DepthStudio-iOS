@@ -17,6 +17,8 @@ final class HUDOverlayRenderer {
     private let root: CALayer
     private let itemOpacity: CGFloat
     private var items: [Item] = []
+    /// 1.9 (V2 item 02): frames at or after this video time get no HUD (「出水後隱藏所有數據」).
+    let hiddenFrom: Double?
 
     /// 1.8 (item 05): images of values seen before (speed and temperature repeat, depths come
     /// back on the way up), so a value that returns is not drawn again. Keyed by everything
@@ -76,6 +78,7 @@ final class HUDOverlayRenderer {
         self.root = root
         size = root.bounds.size
         itemOpacity = CGFloat(root.opacity)
+        hiddenFrom = HUDLayerTracks.existing(on: root)?.hiddenFrom
         for layer in root.sublayers ?? [] {
             let item = Item(layer: layer)
             collect(layer, into: item, isRoot: true)
@@ -103,7 +106,8 @@ final class HUDOverlayRenderer {
 
     /// Number of items shown at `time`.
     func visibleItemCount(at time: Double) -> Int {
-        items.filter { $0.visibility?.isVisible(at: time) ?? true }.count
+        guard !DiveSurfacing.hides(at: time, from: hiddenFrom) else { return 0 }
+        return items.filter { $0.visibility?.isVisible(at: time) ?? true }.count
     }
 
     private func collect(_ layer: CALayer, into item: Item, isRoot: Bool) {
@@ -132,7 +136,9 @@ final class HUDOverlayRenderer {
     /// The HUD at `time` over a transparent background, in Core Image coordinates (origin
     /// at the bottom left, within 0...width × 0...height).
     func overlay(at time: Double) -> CIImage {
-        ExportTuning.skipsUnchangedHUD ? changedOverlay(at: time) : updatingOverlay(at: time)
+        // 1.9: after the surfacing the frame keeps only the video (nothing is drawn).
+        guard !DiveSurfacing.hides(at: time, from: hiddenFrom) else { return CIImage.empty() }
+        return ExportTuning.skipsUnchangedHUD ? changedOverlay(at: time) : updatingOverlay(at: time)
     }
 
     // MARK: 1.8.2: touch the layers only for a part that is drawn

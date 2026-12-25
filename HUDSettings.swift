@@ -8,6 +8,11 @@ struct HUDPoint: Codable, Equatable {
 struct HUDTransform: Codable, Equatable {
     var scale: Double = 1.0
     var rotation: Double = 0.0
+    /// 1.9 (V2 item 01): the depth chart's own width and height, as fractions of the frame's
+    /// width and height before 字體大小 × 大小 (`DepthProfileBox`). nil (every setting and
+    /// preset saved before 1.9, and every other field) = the chart's original size.
+    var width: Double? = nil
+    var height: Double? = nil
 }
 
 struct HUDItemDefinition: Identifiable, Hashable {
@@ -84,6 +89,11 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
     /// a dive); an old saved value is still read but, since it cannot be tied to a dive, it is
     /// never applied (cleared by `mergingDefaults`).
     var earlyTurnDepth: Double?
+    /// 1.9 (V2 item 02): 「出水後隱藏所有數據」 — the whole HUD disappears from the dive's
+    /// surfacing on (`DiveSurfacing`). Off by default and for settings saved before 1.9.
+    var hidesAfterSurfacing: Bool
+    /// 1.9 (V2 item 03): 「顯示 Reels 安全區」 on the editing stage (never in the export).
+    var showsReelsSafeArea: Bool
 
     init() {
         // A value with its label is placed by the block's centre (between the old label
@@ -113,6 +123,8 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         styles = [:]
         gaugeMirrored = false
         earlyTurnDepth = nil
+        hidesAfterSurfacing = false
+        showsReelsSafeArea = false
     }
 
     /// Settings saved by older versions have no `styles` (and could lack other keys):
@@ -135,6 +147,9 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         // Older settings have neither: not mirrored, no Early Turn mark.
         gaugeMirrored = (try? c.decodeIfPresent(Bool.self, forKey: .gaugeMirrored)) ?? false
         earlyTurnDepth = (try? c.decodeIfPresent(Double.self, forKey: .earlyTurnDepth)) ?? nil
+        // 1.9: older settings have neither switch: both off (the HUD shows as before).
+        hidesAfterSurfacing = (try? c.decodeIfPresent(Bool.self, forKey: .hidesAfterSurfacing)) ?? false
+        showsReelsSafeArea = (try? c.decodeIfPresent(Bool.self, forKey: .showsReelsSafeArea)) ?? false
     }
 
     static func load() -> HUDSettings {
@@ -174,6 +189,18 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         if HUDCountryOption.assetName(for: result.country) == nil { result.country = "chinesetaipei" }
         result.styles = result.styles.mapValues(\.sanitized).filter { !$0.value.isDefault }
         result.earlyTurnDepth = nil
+        // 1.9: only the depth chart has its own width and height; they stay within range.
+        for (id, transform) in result.transforms {
+            var cleaned = transform
+            if id == "profileBlock" {
+                cleaned.width = transform.width.map(DepthProfileBox.clampedWidth)
+                cleaned.height = transform.height.map(DepthProfileBox.clampedHeight)
+            } else {
+                cleaned.width = nil
+                cleaned.height = nil
+            }
+            if cleaned != transform { result.transforms[id] = cleaned }
+        }
         return result
     }
 

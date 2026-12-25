@@ -9,6 +9,9 @@ struct DiveExportSettings {
     var outputFileType: AVFileType = .mp4
     /// 1.8.1: the dive's declared depth and Early Turn (the same plan as the preview).
     var turnPlan: EarlyTurnPlan = .none
+    /// 1.9 (V2 item 02): video time of the surfacing when 「出水後隱藏所有數據」 is on (nil:
+    /// off, or no reliable surfacing). No HUD is drawn on frames at or after it.
+    var hideHUDFrom: Double?
 
     init(hudSettings: HUDSettings = HUDSettings(), deviceName: String = "DEPTH STUDIO") {
         self.hudSettings = hudSettings
@@ -336,6 +339,8 @@ final class DiveVideoExporter {
         let unit = HUDMetrics.unit(for: size)
         let maximum = max(maximumDepth, samples.map(\.depthMeters).max() ?? 0)
         let interpolator = try? DiveDataInterpolator(samples: samples)
+        // 1.9: the whole HUD disappears from the surfacing on (HUDOverlayRenderer).
+        if let hideFrom = settings.hideHUDFrom, hideFrom.isFinite { HUDLayerTracks.of(hud).hiddenFrom = hideFrom }
 
         // The recorded dive in video time; live values only show inside it (as in the preview).
         let diveStart = max(0, videoTime(forWatchTime: samples[0].elapsedSeconds, sync: sync))
@@ -355,7 +360,10 @@ final class DiveVideoExporter {
                                                  countryID: hudSettings.country,
                                                  identityScale: hudSettings.identityScale, style: style, unit: unit)
             case "profileBlock":
-                layer = depthProfileLayer(chartSize: CGSize(width: size.width * 0.91, height: size.height * 0.18),
+                // 1.9: the chart's own width and height (the same box as the preview).
+                let transform = hudSettings.transforms[item.id] ?? HUDTransform()
+                layer = depthProfileLayer(chartSize: DepthProfileBox.size(for: transform, in: size),
+                                          reference: DepthProfileBox.reference(in: size),
                                           samples: samples, maximumDepth: maximum, unit: unit,
                                           videoDuration: videoDuration, sync: sync, interpolator: interpolator, style: style)
             case "depthGauge":
@@ -441,10 +449,11 @@ final class DiveVideoExporter {
 
     /// The depth chart, drawn with DepthProfileGeometry exactly like the preview chart:
     /// dashed depth and time grid with labels, cyan curve, dashed playhead and marker dot.
-    private func depthProfileLayer(chartSize: CGSize, samples: [DiveSample], maximumDepth: Double, unit: CGFloat,
+    private func depthProfileLayer(chartSize: CGSize, reference: CGSize, samples: [DiveSample], maximumDepth: Double, unit: CGFloat,
                                    videoDuration: Double, sync: TimelineSync,
                                    interpolator: DiveDataInterpolator?, style: HUDItemStyle) -> CALayer {
-        let chart = DepthProfileGeometry(samples: samples, maximumDepth: maximumDepth, size: chartSize, unit: unit)
+        let chart = DepthProfileGeometry(samples: samples, maximumDepth: maximumDepth, size: chartSize, unit: unit,
+                                         reference: reference)
         let plot = chart.plot
         let pt = chart.point
         let bounds = CGRect(origin: .zero, size: chartSize)
@@ -461,18 +470,18 @@ final class DiveVideoExporter {
             let y = chart.y(forDepth: depth)
             background.addSublayer(HUDLayerFactory.line([CGPoint(x: plot.minX, y: y), CGPoint(x: plot.maxX, y: y)],
                                                         color: gridColor, width: 0.7 * pt, dash: gridDash, cap: .butt))
-            let width = chartSize.width * 0.12
+            let width = chart.depthLabelWidth
             background.addSublayer(HUDLayerFactory.text("\(Int(depth))m",
-                                                        in: CGRect(x: chartSize.width * 0.06 - width / 2, y: y - 1, width: width, height: 2),
+                                                        in: CGRect(x: chart.depthLabelX - width / 2, y: y - 1, width: width, height: 2),
                                                         font: labelFont, color: style.text(HUDChartColors.depthLabel).uiColor))
         }
         for part in 1...3 {
             let x = plot.minX + CGFloat(part) / 3 * plot.width
             background.addSublayer(HUDLayerFactory.line([CGPoint(x: x, y: plot.minY), CGPoint(x: x, y: plot.maxY)],
                                                         color: gridColor, width: 0.7 * pt, dash: gridDash, cap: .butt))
-            let width = chartSize.width * 0.2
+            let width = chart.timeLabelWidth
             background.addSublayer(HUDLayerFactory.text(chart.timeLabel(part: part),
-                                                        in: CGRect(x: x - width / 2, y: chartSize.height * 0.91 - 1, width: width, height: 2),
+                                                        in: CGRect(x: x - width / 2, y: chart.timeLabelY - 1, width: width, height: 2),
                                                         font: timeFont, color: style.text(HUDChartColors.timeLabel).uiColor))
         }
         background.addSublayer(HUDLayerFactory.line(chart.curve, color: curveColor, width: 2 * pt))

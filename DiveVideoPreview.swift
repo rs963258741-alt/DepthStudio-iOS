@@ -15,6 +15,10 @@ struct DiveStageView: View {
     let isEditing: Bool
     var hiddenIDs: Set<String> = []
     var turnPlan: EarlyTurnPlan = .none
+    /// 1.9: video time from which the whole HUD is hidden (「出水後隱藏所有數據」), or nil.
+    var hideHUDFrom: Double? = nil
+    /// 1.9: the Reels safe area guide (editing aid, 9:16 only).
+    var showsSafeArea = false
 
     var body: some View {
         ZStack {
@@ -29,7 +33,9 @@ struct DiveStageView: View {
                 selectedItem: $selectedHUDItem,
                 isEditing: isEditing,
                 hiddenIDs: hiddenIDs,
-                turnPlan: turnPlan
+                turnPlan: turnPlan,
+                hidesAll: DiveSurfacing.hides(at: playback.currentTime, from: hideHUDFrom),
+                showsSafeArea: showsSafeArea
             )
         }
     }
@@ -82,6 +88,8 @@ struct DiveFloatingPreview: View {
     let settings: HUDSettings
     var hiddenIDs: Set<String> = []
     var turnPlan: EarlyTurnPlan = .none
+    /// 1.9: video time from which the whole HUD is hidden, or nil (only with a video).
+    var hideHUDFrom: Double? = nil
 
     var body: some View {
         ZStack {
@@ -102,7 +110,8 @@ struct DiveFloatingPreview: View {
                 selectedItem: .constant(""),
                 isEditing: false,
                 hiddenIDs: hiddenIDs,
-                turnPlan: turnPlan
+                turnPlan: turnPlan,
+                hidesAll: playback.hasVideo && DiveSurfacing.hides(at: playback.currentTime, from: hideHUDFrom)
             )
         }
     }
