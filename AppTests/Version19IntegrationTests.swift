@@ -53,10 +53,12 @@ final class Version19IntegrationTests: XCTestCase {
 
     private func tracks(_ url: URL) async throws -> Tracks {
         let asset = AVURLAsset(url: url)
-        let video = try XCTUnwrap(try await asset.loadTracks(withMediaType: .video).first)
+        let videoTracks = try await asset.loadTracks(withMediaType: .video)
+        let video = try XCTUnwrap(videoTracks.first)
         let range = try await video.load(.timeRange)
-        let audio = try await asset.loadTracks(withMediaType: .audio).first
-        let audioRange = try await audio?.load(.timeRange)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        var audioRange: CMTimeRange?
+        if let audio = audioTracks.first { audioRange = try await audio.load(.timeRange) }
         let natural = try await video.load(.naturalSize)
         let rate = try await video.load(.nominalFrameRate)
         return Tracks(videoStart: range.start.seconds, videoDuration: range.duration.seconds,
