@@ -105,7 +105,7 @@ final class Version19Tests: XCTestCase {
         let big = resize.apply(.bottomRight, translation: CGSize(width: 9000, height: 9000)).transform
         XCTAssertEqual(big.scale, 3.0, accuracy: 1e-9)
         // Wide enough to cover the whole bottom of the frame.
-        let wide = resize.apply(.right, translation: CGSize(width: 2000 * cos(.pi / 6), height: 2000 * sin(.pi / 6))).transform
+        let wide = resize.apply(.right, translation: CGSize(width: 2000 * cos(CGFloat.pi / 6), height: 2000 * sin(CGFloat.pi / 6))).transform
         XCTAssertGreaterThan(DepthProfileBox.size(for: wide, in: frame).width * 0.9, frame.width)
     }
 
