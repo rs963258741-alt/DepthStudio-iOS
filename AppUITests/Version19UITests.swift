@@ -291,9 +291,10 @@ final class Version19UITests: XCTestCase {
         XCTAssertEqual(gauge.frame.width, before.1.width, accuracy: 0.5)
         XCTAssertEqual(gauge.frame.height, before.1.height, accuracy: 0.5)
         // The default layout is completely on the picture: no orange outline anywhere.
-        for id in ["depthValue", "timeValue", "tempValue", "speedValue", "identityGroup", "depthGauge", "profileBlock"] {
+        for id in ["depthValue", "elapsedValue", "tempValue", "speedValue", "identityGroup", "depthGauge", "profileBlock"] {
             let element = field(id, in: app)
             XCTAssertTrue(element.exists, id)
+            guard element.exists else { continue }
             XCTAssertFalse(value(element).contains("超出 Reels 安全區"), "\(id): \(value(element))")
         }
         screenshot("v19-reels-guide", app)
