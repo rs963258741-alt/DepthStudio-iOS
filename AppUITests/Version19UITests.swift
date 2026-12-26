@@ -64,25 +64,21 @@ final class Version19UITests: XCTestCase {
         add(shot)
     }
 
-    /// The decimal keyboard has no return key; a small scroll closes it. The drag is just above
-    /// the keyboard and below 475 pt: the docked preview can cover the top (a drag there does
-    /// not scroll the page).
+    /// The 「實際最大深度」 decimal keyboard has no return key, and scrolling the page does not
+    /// close it (the drags of round 2 scrolled with the keyboard still up). Move to 「宣告深度」
+    /// (the same panel) and press its 「完成」, which closes the keyboard; no value changes.
     private func closeKeyboard(_ app: XCUIApplication) {
-        let origin = app.coordinate(withNormalizedOffset: .zero)
-        for attempt in 0..<4 where app.keyboards.count > 0 {
-            let window = app.windows.firstMatch.frame
-            let keyboardTop = app.keyboards.firstMatch.frame.minY
-            let lowest = window.minY + 475
-            let from = keyboardTop.isFinite && keyboardTop - 12 > lowest + 30 ? keyboardTop - 12 : window.minY + 560
-            let to = max(lowest, from - 40)
-            let (start, end) = attempt % 2 == 0 ? (from, to) : (to, from)
-            origin.withOffset(CGVector(dx: 8, dy: start))
-                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: end)),
-                       withVelocity: .slow, thenHoldForDuration: 0.2)
-            let closed = expectation(for: NSPredicate(format: "count == 0"), evaluatedWith: app.keyboards)
-            _ = XCTWaiter().wait(for: [closed], timeout: 2)
-            print("[v2-ui] close keyboard \(attempt): drag y \(Int(start))→\(Int(end)), keyboard top \(Int(keyboardTop)), docked preview \(any("dockedPreview", in: app).exists), keyboards \(app.keyboards.count)")
-        }
+        guard app.keyboards.count > 0 else { return }
+        let declared = app.textFields["manual.declared"]
+        XCTAssertTrue(declared.waitForExistence(timeout: 5), "宣告深度 field")
+        bringIntoView(declared, in: app, top: 140, bottom: 420)
+        declared.tap()
+        let done = app.buttons["manual.declared.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 3), "「完成」 while typing in 宣告深度")
+        done.tap()
+        let closed = expectation(for: NSPredicate(format: "count == 0"), evaluatedWith: app.keyboards)
+        _ = XCTWaiter().wait(for: [closed], timeout: 3)
+        print("[v2-ui] close keyboard with 完成: keyboards \(app.keyboards.count), 宣告深度 \"\(value(declared))\"")
     }
 
     /// Taps a switch and waits for its value to change (tapped again once if the first tap
