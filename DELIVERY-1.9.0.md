@@ -232,4 +232,6 @@ App 使用的輸出路徑：
 
 ## 七、發佈
 
-（發佈後補上）
+- iOS AltStore：`v1.9.0-build.1097`（https://github.com/rs963258741-alt/DepthStudio-iOS/releases/tag/v1.9.0-build.1097）。
+- iOS TestFlight：1.9.0（build 2056），已上傳 App Store Connect。
+- Android：`v1.11.0-build.126`（https://github.com/rs963258741-alt/DepthStudio-Android/releases/tag/v1.11.0-build.126），APK 與 AAB。
