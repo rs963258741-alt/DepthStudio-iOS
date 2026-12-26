@@ -167,7 +167,9 @@ CI run 51856964659 通過：`:core` 測試、App 單元測試、lint、APK、AAB
 
 重跑：
 - `Version19IntegrationTests` 2 項通過（數字與上表相同）。
-- `Version19UITests`：以「完成」收起鍵盤的版本結果見第七節。
+- `Version19UITests` 4 項通過（run 51876800349）。
+  - 以「完成」收起鍵盤後，關閉開關，出水後照常顯示勾選的欄位（＝1.8.3）。
+  - 其他三項數字與第一輪相同。
 
 ### Android
 
