@@ -915,7 +915,7 @@ struct ContentView: View {
             }
             .tint(DepthStudioColors.cyan)
             .accessibilityIdentifier("hud.reelsSafeArea")
-            Text("以細框標示建議擺放區，避開 Reels 頂部標題、右側按鈕與底部帳號、說明文字；超出的欄位以橘色外框提醒，仍可自由拖曳。只在編輯時顯示，不會輸出到影片。")
+            Text("依 Instagram Reels 一般貼文的 9:16 畫面標示不會被介面遮住的範圍：避開頂部標題、底部帳號與說明文字，以及右下方的按讚、留言、分享按鈕（所以是 L 形）。超出的欄位以橘色外框提醒，仍可自由拖曳。只在編輯時顯示，不會輸出到影片。")
                 .font(.caption2).foregroundStyle(.secondary)
                 .helpText()
             if hudSettings.showsReelsSafeArea && !ReelsSafeArea.applies(toRatio: stageRatio) {

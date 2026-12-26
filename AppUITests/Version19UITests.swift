@@ -278,12 +278,14 @@ final class Version19UITests: XCTestCase {
         let stageFrame = stage(app).frame
         let numbers = parseRange(value(guide))
         print("[v2-ui] Reels guide \(value(guide)) on a stage of \(stageFrame.size)")
-        XCTAssertEqual(numbers.count, 4)
-        if numbers.count == 4 {
-            XCTAssertEqual(numbers[0], Double(stageFrame.width) * 0.06, accuracy: 1.5, "left 6 %")
-            XCTAssertEqual(numbers[1], Double(stageFrame.width) * 0.85, accuracy: 1.5, "right 15 %")
-            XCTAssertEqual(numbers[2], Double(stageFrame.height) * 0.14, accuracy: 1.5, "top 14 %")
-            XCTAssertEqual(numbers[3], Double(stageFrame.height) * 0.65, accuracy: 1.5, "bottom 35 %")
+        XCTAssertEqual(numbers.count, 6)
+        if numbers.count == 6 {
+            XCTAssertEqual(numbers[0], Double(stageFrame.width) * 70 / 1080, accuracy: 1.5, "left")
+            XCTAssertEqual(numbers[1], Double(stageFrame.width) * 1025 / 1080, accuracy: 1.5, "right, above the buttons")
+            XCTAssertEqual(numbers[2], Double(stageFrame.height) * 250 / 1920, accuracy: 1.5, "top")
+            XCTAssertEqual(numbers[3], Double(stageFrame.height) * 1500 / 1920, accuracy: 1.5, "bottom")
+            XCTAssertEqual(numbers[4], Double(stageFrame.width) * 880 / 1080, accuracy: 1.5, "button column")
+            XCTAssertEqual(numbers[5], Double(stageFrame.height) * 860 / 1920, accuracy: 1.5, "buttons start")
         }
         // The switch does not move or resize anything.
         XCTAssertEqual(depth.frame.width, before.0.width, accuracy: 0.5)

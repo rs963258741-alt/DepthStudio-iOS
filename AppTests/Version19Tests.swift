@@ -381,26 +381,37 @@ final class Version19Tests: XCTestCase {
     // MARK: 03 Reels safe area
 
     func testReelsSafeAreaFrameAndCheck() {
-        let rect = ReelsSafeArea.rect(in: CGSize(width: 1080, height: 1920))
-        print("[v2] Reels 1080×1920: x \(rect.minX)…\(rect.maxX), y \(rect.minY)…\(rect.maxY)")
-        XCTAssertEqual(rect.minX, 64.8, accuracy: 0.01)
-        XCTAssertEqual(rect.maxX, 918, accuracy: 0.01)
-        XCTAssertEqual(rect.minY, 268.8, accuracy: 0.01)
-        XCTAssertEqual(rect.maxY, 1248, accuracy: 0.01)
+        let frame = CGSize(width: 1080, height: 1920)
+        let rect = ReelsSafeArea.rect(in: frame), inner = ReelsSafeArea.notch(in: frame)
+        print("[v2] Reels 1080×1920: x \(rect.minX)…\(rect.maxX), y \(rect.minY)…\(rect.maxY), buttons from x \(inner.x), y \(inner.y)")
+        XCTAssertEqual(rect.minX, 70, accuracy: 0.01)
+        XCTAssertEqual(rect.maxX, 1025, accuracy: 0.01)
+        XCTAssertEqual(rect.minY, 250, accuracy: 0.01)
+        XCTAssertEqual(rect.maxY, 1500, accuracy: 0.01)
+        XCTAssertEqual(inner.x, 880, accuracy: 0.01)
+        XCTAssertEqual(inner.y, 860, accuracy: 0.01)
+        XCTAssertEqual(ReelsSafeArea.outline(in: frame).map { [Int($0.x.rounded()), Int($0.y.rounded())] },
+                       [[70, 250], [1025, 250], [1025, 860], [880, 860], [880, 1500], [70, 1500]])
         XCTAssertTrue(ReelsSafeArea.applies(toRatio: 1080.0 / 1920))
         XCTAssertTrue(ReelsSafeArea.applies(toRatio: 2160.0 / 3840))
         XCTAssertFalse(ReelsSafeArea.applies(toRatio: 16.0 / 9))
         XCTAssertFalse(ReelsSafeArea.applies(toRatio: 4.0 / 5))
-        let frame = CGSize(width: 1080, height: 1920)
-        XCTAssertTrue(ReelsSafeArea.contains(center: CGPoint(x: 500, y: 700), size: CGSize(width: 300, height: 100),
-                                             rotationDegrees: 0, in: frame))
-        // The same box turned 90° is 300 tall: still inside; near the top it is not.
-        XCTAssertTrue(ReelsSafeArea.contains(center: CGPoint(x: 500, y: 700), size: CGSize(width: 300, height: 100),
-                                             rotationDegrees: 90, in: frame))
-        XCTAssertFalse(ReelsSafeArea.contains(center: CGPoint(x: 500, y: 380), size: CGSize(width: 300, height: 100),
-                                              rotationDegrees: 90, in: frame))
-        XCTAssertFalse(ReelsSafeArea.contains(center: CGPoint(x: 900, y: 700), size: CGSize(width: 100, height: 50),
-                                              rotationDegrees: 0, in: frame), "the right side keeps room for the buttons")
+        func inside(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ degrees: Double = 0) -> Bool {
+            ReelsSafeArea.contains(center: CGPoint(x: x, y: y), size: CGSize(width: width, height: height),
+                                   rotationDegrees: degrees, in: frame)
+        }
+        XCTAssertTrue(inside(547.5, 555, 955, 610), "the whole upper part")
+        XCTAssertTrue(inside(475, 875, 810, 1250), "the whole left part")
+        XCTAssertFalse(inside(547.5, 875, 955, 1250), "the outer rectangle reaches under the buttons")
+        XCTAssertTrue(inside(960, 700, 100, 50), "right side above the buttons")
+        XCTAssertFalse(inside(960, 900, 100, 50), "on the buttons")
+        XCTAssertFalse(inside(960, 840, 100, 50), "half on the buttons")
+        XCTAssertTrue(inside(500, 1460, 100, 60))
+        XCTAssertFalse(inside(500, 1480, 100, 60), "account name and caption")
+        // The same box turned 90° is 300 tall: near the top it is not inside any more.
+        XCTAssertTrue(inside(500, 330, 300, 100))
+        XCTAssertFalse(inside(500, 330, 300, 100, 90))
+        XCTAssertFalse(inside(840, 900, 300, 60, 45), "an edge crosses the buttons' corner")
         // The default chart (bottom of the frame) is outside: it gets the orange outline.
         let chart = DepthProfileBox.size(for: HUDTransform(), in: frame)
         XCTAssertFalse(ReelsSafeArea.contains(center: CGPoint(x: 540, y: 1920 * 0.89), size: chart, rotationDegrees: 0, in: frame))
