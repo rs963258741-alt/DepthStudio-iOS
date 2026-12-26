@@ -124,7 +124,11 @@ final class Version19IntegrationTests: XCTestCase {
             XCTAssertEqual(out.size, size)
             XCTAssertEqual(Double(out.frameRate), 30, accuracy: 0.1)
             XCTAssertEqual(out.videoStart, src.videoStart, accuracy: 1.0 / 60, "\(label): the video starts as before")
-            XCTAssertEqual(out.videoDuration, src.videoDuration, accuracy: 1.0 / 30 + 0.001, "\(label): every frame kept")
+            // Every frame kept; as in 1.8.3 the export spans the whole source (here the audio is
+            // 0.12 s longer, so the last frame is held until it ends: HighFrameRateExportTests).
+            let whole = max(src.videoDuration, src.audioDuration ?? 0)
+            XCTAssertGreaterThanOrEqual(out.videoDuration, src.videoDuration - 1.0 / 60, "\(label): every frame kept")
+            XCTAssertLessThanOrEqual(out.videoDuration, whole + 1.0 / 30 + 0.001, "\(label): no longer than the source")
             XCTAssertEqual(try XCTUnwrap(out.audioDuration), try XCTUnwrap(src.audioDuration), accuracy: 0.05,
                            "\(label): the original sound is kept whole")
 

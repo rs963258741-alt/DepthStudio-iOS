@@ -64,14 +64,24 @@ final class Version19UITests: XCTestCase {
         add(shot)
     }
 
-    /// The decimal keyboard has no return key; a small scroll closes it.
+    /// The decimal keyboard has no return key; a small scroll closes it. The drag is just above
+    /// the keyboard and below 475 pt: the docked preview can cover the top (a drag there does
+    /// not scroll the page).
     private func closeKeyboard(_ app: XCUIApplication) {
-        for _ in 0..<3 where app.keyboards.count > 0 {
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for attempt in 0..<4 where app.keyboards.count > 0 {
             let window = app.windows.firstMatch.frame
-            let origin = app.coordinate(withNormalizedOffset: .zero)
-            origin.withOffset(CGVector(dx: 8, dy: window.minY + 300))
-                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: window.minY + 330)),
+            let keyboardTop = app.keyboards.firstMatch.frame.minY
+            let lowest = window.minY + 475
+            let from = keyboardTop.isFinite && keyboardTop - 12 > lowest + 30 ? keyboardTop - 12 : window.minY + 560
+            let to = max(lowest, from - 40)
+            let (start, end) = attempt % 2 == 0 ? (from, to) : (to, from)
+            origin.withOffset(CGVector(dx: 8, dy: start))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 8, dy: end)),
                        withVelocity: .slow, thenHoldForDuration: 0.2)
+            let closed = expectation(for: NSPredicate(format: "count == 0"), evaluatedWith: app.keyboards)
+            _ = XCTWaiter().wait(for: [closed], timeout: 2)
+            print("[v2-ui] close keyboard \(attempt): drag y \(Int(start))→\(Int(end)), keyboard top \(Int(keyboardTop)), docked preview \(any("dockedPreview", in: app).exists), keyboards \(app.keyboards.count)")
         }
     }
 
