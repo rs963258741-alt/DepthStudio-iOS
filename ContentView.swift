@@ -156,8 +156,6 @@ struct ContentView: View {
     /// From this video time on, the whole HUD is hidden (preview and export); nil while the
     /// switch is off or the surfacing is unknown (the HUD then shows as before).
     private var hudHideTime: Double? { hudSettings.hidesAfterSurfacing ? surfacingVideoTime : nil }
-    /// 1.9 (V2 item 03): the Reels guide is drawn on a 9:16 stage only.
-    private var showsReelsGuide: Bool { hudSettings.showsReelsSafeArea && ReelsSafeArea.applies(toRatio: stageRatio) }
     private var showsDockedPreview: Bool {
         playback.hasVideo && previewScrolledAway && syncFillsScreen && !showingFloatingPreview && !keyboardShown
     }
@@ -392,8 +390,7 @@ struct ContentView: View {
                     isEditing: isEditingLayout,
                     hiddenIDs: hiddenHUDIDs,
                     turnPlan: turnPlan,
-                    hideHUDFrom: hudHideTime,
-                    showsSafeArea: showsReelsGuide
+                    hideHUDFrom: hudHideTime
                 )
                 .aspectRatio(stageRatio, contentMode: .fit)
                 .frame(maxWidth: .infinity)
@@ -429,8 +426,7 @@ struct ContentView: View {
                                 selectedItem: $selectedHUDItem,
                                 isEditing: isEditingLayout,
                                 hiddenIDs: hiddenHUDIDs,
-                                turnPlan: turnPlan,
-                                showsSafeArea: showsReelsGuide
+                                turnPlan: turnPlan
                             )
                         }
                     }
@@ -526,7 +522,7 @@ struct ContentView: View {
                 sliderRow("HUD 透明度", value: $hudSettings.opacity, range: 0.2...1.0, suffix: "%", multiplier: 100, id: "hud.opacitySlider")
                 sliderRow("HUD 字體大小", value: $hudSettings.fontScale, range: 0.7...1.4, suffix: "%", multiplier: 100, id: "hud.fontScaleSlider")
                 sliderRow("HUD 整體垂直偏移", value: $hudSettings.verticalOffset, range: -15...25, suffix: "%")
-                surfacingAndReelsSwitches
+                surfacingSwitch
                 HStack {
                     Button("恢復預設位置") {
                         hudSettings.resetLayout()
@@ -885,8 +881,8 @@ struct ContentView: View {
         .contentShape(RoundedRectangle(cornerRadius: 14))
     }
 
-    /// 1.9 (V2 items 02 and 03): the global switches of 03.
-    private var surfacingAndReelsSwitches: some View {
+    /// 1.9 (V2 item 02): 「出水後隱藏所有數據」, the global switch of 03.
+    private var surfacingSwitch: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: $hudSettings.hidesAfterSurfacing) {
                 Label(DiveSurfacing.switchTitle, systemImage: "eye.slash")
@@ -907,21 +903,6 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.orange)
                         .accessibilityIdentifier("hud.surfacingUnknown")
                 }
-            }
-
-            Toggle(isOn: $hudSettings.showsReelsSafeArea) {
-                Label(ReelsSafeArea.title, systemImage: "rectangle.dashed")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .tint(DepthStudioColors.cyan)
-            .accessibilityIdentifier("hud.reelsSafeArea")
-            Text("以細框標示 Reels 的 9:16 畫面範圍；有欄位超出畫面外時，以橘色外框提醒，仍可自由拖曳。只在編輯時顯示，不會輸出到影片。")
-                .font(.caption2).foregroundStyle(.secondary)
-                .helpText()
-            if hudSettings.showsReelsSafeArea && !ReelsSafeArea.applies(toRatio: stageRatio) {
-                Text(ReelsSafeArea.otherRatioHint)
-                    .font(.caption).foregroundStyle(.orange)
-                    .accessibilityIdentifier("hud.reelsRatioHint")
             }
         }
     }

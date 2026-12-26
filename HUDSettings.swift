@@ -92,8 +92,6 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
     /// 1.9 (V2 item 02): 「出水後隱藏所有數據」 — the whole HUD disappears from the dive's
     /// surfacing on (`DiveSurfacing`). Off by default and for settings saved before 1.9.
     var hidesAfterSurfacing: Bool
-    /// 1.9 (V2 item 03): 「顯示 Reels 安全區」 on the editing stage (never in the export).
-    var showsReelsSafeArea: Bool
 
     init() {
         // A value with its label is placed by the block's centre (between the old label
@@ -124,7 +122,6 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         gaugeMirrored = false
         earlyTurnDepth = nil
         hidesAfterSurfacing = false
-        showsReelsSafeArea = false
     }
 
     /// Settings saved by older versions have no `styles` (and could lack other keys):
@@ -147,9 +144,8 @@ struct HUDSettings: Codable, Equatable, HUDPresetSettings {
         // Older settings have neither: not mirrored, no Early Turn mark.
         gaugeMirrored = (try? c.decodeIfPresent(Bool.self, forKey: .gaugeMirrored)) ?? false
         earlyTurnDepth = (try? c.decodeIfPresent(Double.self, forKey: .earlyTurnDepth)) ?? nil
-        // 1.9: older settings have neither switch: both off (the HUD shows as before).
+        // 1.9: older settings do not have this switch: off (the HUD shows as before).
         hidesAfterSurfacing = (try? c.decodeIfPresent(Bool.self, forKey: .hidesAfterSurfacing)) ?? false
-        showsReelsSafeArea = (try? c.decodeIfPresent(Bool.self, forKey: .showsReelsSafeArea)) ?? false
     }
 
     static func load() -> HUDSettings {

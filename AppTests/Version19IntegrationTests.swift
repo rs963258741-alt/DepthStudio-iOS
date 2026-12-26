@@ -4,8 +4,8 @@ import CoreImage
 import SwiftUI
 @testable import DepthStudio
 
-/// 1.9 second round (integration): the three V2 items together — a stretched chart, the
-/// Early Turn, 「出水後隱藏所有數據」 and the Reels guide — in 1080p and 4K exports (GPU and
+/// 1.9 second round (integration): the V2 items together — a stretched chart, the
+/// Early Turn and 「出水後隱藏所有數據」 — in 1080p and 4K exports (GPU and
 /// the CPU drawing used in the background), the preview against the exported frames, the
 /// original sound and timing, and old and new settings reopened. "[v2]" lines are report data.
 final class Version19IntegrationTests: XCTestCase {
@@ -65,8 +65,7 @@ final class Version19IntegrationTests: XCTestCase {
                       audioDuration: audioRange?.duration.seconds, frameRate: rate, size: natural)
     }
 
-    /// One frame of the stage preview (the editing stage with the Reels guide off, like the
-    /// floating preview), as the user sees it at `time`.
+    /// One frame of the stage preview (like the floating preview), as the user sees it at `time`.
     @MainActor
     private func preview(_ settings: HUDSettings, reading: DiveReading?, plan: EarlyTurnPlan, hidden: Bool,
                          background: UIImage, size: CGSize) -> UIImage? {
@@ -82,14 +81,13 @@ final class Version19IntegrationTests: XCTestCase {
 
     /// 1080p (GPU and CPU) and 4K (GPU): before the surfacing the frame is the expected HUD
     /// (stretched chart, Early Turn mark), from the surfacing frame on it is the bare video
-    /// (no HUD, no Reels guide, no outline); the preview shows the same; sound and timing stay.
+    /// (no HUD, no outline); the preview shows the same; sound and timing stay.
     @MainActor
     func testCombinedItemsIn1080pAnd4KExportsOnGPUAndCPU() async throws {
         var hud = HUDSettings()
         hud.transforms["profileBlock"] = HUDTransform(scale: 1, rotation: 0, width: 1.0, height: 0.10)
         hud.positions["profileBlock"] = HUDPoint(x: 50, y: 84)
         hud.hidesAfterSurfacing = true
-        hud.showsReelsSafeArea = true   // an editing aid: must never reach the video
         let samples = samples
         let sync = try TimelineSync(offsetSeconds: -0.1)   // delay 0.1 s: video = log + 0.1
         let surfacing = try XCTUnwrap(DiveSurfacing.videoTime(samples: samples, sync: sync))
@@ -145,7 +143,7 @@ final class Version19IntegrationTests: XCTestCase {
                 let bare = try XCTUnwrap(renderer.still(at: 99, background: background, colorSpace: exported.colorSpace))
                 let vsExpected = PixelCompare.meanDifference(expected, exported, size: compare)
                 let vsBare = PixelCompare.meanDifference(bare, exported, size: compare)
-                // The Reels mask would darken the top band; nothing is drawn there.
+                // Nothing is drawn in the top band.
                 let topBand = PixelCompare.meanDifference(bare, exported, size: compare,
                                                           region: CGRect(x: 0.3, y: 0, width: 0.4, height: 0.07))
                 let reading = DiveStageView.reading(samples: samples, sync: sync, videoTime: time)
@@ -159,7 +157,7 @@ final class Version19IntegrationTests: XCTestCase {
                                    name: "v19-integration-\(label)-\(name)s-preview-vs-export.png")
                 XCTAssertLessThan(vsExpected, 5, "\(label) \(name) s: the frame the HUD renderer expects")
                 XCTAssertLessThan(vsPreview, 12, "\(label) \(name) s: preview and export match")
-                XCTAssertLessThan(topBand, 1.5, "\(label) \(name) s: no Reels guide or mask in the video")
+                XCTAssertLessThan(topBand, 1.5, "\(label) \(name) s: nothing drawn at the top of the video")
                 if hidden {
                     XCTAssertLessThan(vsBare, 1.5, "\(label) \(name) s: nothing of the HUD from the surfacing frame")
                 } else {
@@ -186,14 +184,12 @@ final class Version19IntegrationTests: XCTestCase {
         old.gaugeMirrored = true
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
         json.removeValue(forKey: "hidesAfterSurfacing")
-        json.removeValue(forKey: "showsReelsSafeArea")
         UserDefaults.standard.set(try JSONSerialization.data(withJSONObject: json), forKey: HUDSettings.storageKey)
         let reopenedOld = HUDSettings.load()
         XCTAssertEqual(reopenedOld.transforms["profileBlock"], old.transforms["profileBlock"])
         XCTAssertEqual(reopenedOld.positions["profileBlock"], old.positions["profileBlock"])
         XCTAssertTrue(reopenedOld.gaugeMirrored)
         XCTAssertFalse(reopenedOld.hidesAfterSurfacing)
-        XCTAssertFalse(reopenedOld.showsReelsSafeArea)
         // The old chart is drawn exactly as 1.8.3 drew it (box 0.91 × 0.18, its 大小 once).
         let size = CGSize(width: 1080, height: 1920)
         let sync = try TimelineSync(offsetSeconds: 0)
@@ -212,18 +208,13 @@ final class Version19IntegrationTests: XCTestCase {
         print("[v2] old settings reopened: chart vs the default box drawn explicitly \(difference)")
         XCTAssertEqual(difference, 0, accuracy: 0.001, "the old layout is unchanged")
 
-        // 1.9: the stretched chart and both switches survive save and reopen.
+        // 1.9: the stretched chart and the switch survive save and reopen.
         var new = reopenedOld
         new.transforms["profileBlock"] = HUDTransform(scale: 1.1, rotation: 15, width: 1.2, height: 0.12)
         new.hidesAfterSurfacing = true
-        new.showsReelsSafeArea = true
         new.save()
         let reopenedNew = HUDSettings.load()
         XCTAssertEqual(reopenedNew.transforms["profileBlock"], new.transforms["profileBlock"])
         XCTAssertTrue(reopenedNew.hidesAfterSurfacing)
-        XCTAssertTrue(reopenedNew.showsReelsSafeArea)
-        // The pool settings get the Reels switch only (off for old settings).
-        let pool = try JSONDecoder().decode(PoolHUDSettings.self, from: JSONEncoder().encode(PoolHUDSettings()))
-        XCTAssertFalse(pool.showsReelsSafeArea)
     }
 }

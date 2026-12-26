@@ -17,8 +17,6 @@ struct DiveStageView: View {
     var turnPlan: EarlyTurnPlan = .none
     /// 1.9: video time from which the whole HUD is hidden (「出水後隱藏所有數據」), or nil.
     var hideHUDFrom: Double? = nil
-    /// 1.9: the Reels safe area guide (editing aid, 9:16 only).
-    var showsSafeArea = false
 
     var body: some View {
         ZStack {
@@ -34,8 +32,7 @@ struct DiveStageView: View {
                 isEditing: isEditing,
                 hiddenIDs: hiddenIDs,
                 turnPlan: turnPlan,
-                hidesAll: DiveSurfacing.hides(at: playback.currentTime, from: hideHUDFrom),
-                showsSafeArea: showsSafeArea
+                hidesAll: DiveSurfacing.hides(at: playback.currentTime, from: hideHUDFrom)
             )
         }
     }

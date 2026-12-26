@@ -4,8 +4,8 @@ import CoreImage
 import SwiftUI
 @testable import DepthStudio
 
-/// 1.9 (2026-12-24 V2 brief): the depth chart's own width and height, 「出水後隱藏所有數據」 and
-/// the Reels safe area. Lines starting with "[v2]" are the data records of the delivery report.
+/// 1.9 (2026-12-24 V2 brief): the depth chart's own width and height and 「出水後隱藏所有數據」.
+/// Lines starting with "[v2]" are the data records of the delivery report.
 final class Version19Tests: XCTestCase {
     private let workDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("v19-tests-\(UUID().uuidString)", isDirectory: true)
@@ -116,12 +116,10 @@ final class Version19Tests: XCTestCase {
         old.transforms["profileBlock"] = HUDTransform(scale: 1.4, rotation: 10)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
         json.removeValue(forKey: "hidesAfterSurfacing")
-        json.removeValue(forKey: "showsReelsSafeArea")
         let legacy = try JSONSerialization.data(withJSONObject: json)
         XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("\"width\""), "1.8.3 data has no width")
         let decoded = try JSONDecoder().decode(HUDSettings.self, from: legacy).mergingDefaults()
         XCTAssertFalse(decoded.hidesAfterSurfacing, "new switch off for old settings")
-        XCTAssertFalse(decoded.showsReelsSafeArea)
         let transform = try XCTUnwrap(decoded.transforms["profileBlock"])
         XCTAssertEqual(transform.scale, 1.4)
         XCTAssertNil(transform.width)
@@ -378,33 +376,29 @@ final class Version19Tests: XCTestCase {
         }
     }
 
-    // MARK: 03 Reels safe area
+    // MARK: 1.9.3: the Reels safe area is removed
 
-    func testReelsSafeAreaFrameAndCheck() {
-        let frame = CGSize(width: 1080, height: 1920)
-        let rect = ReelsSafeArea.rect(in: frame)
-        print("[v2] Reels 1080×1920: x \(rect.minX)…\(rect.maxX), y \(rect.minY)…\(rect.maxY)")
-        XCTAssertEqual(rect, CGRect(x: 0, y: 0, width: 1080, height: 1920), "the whole 9:16 picture")
-        XCTAssertTrue(ReelsSafeArea.applies(toRatio: 1080.0 / 1920))
-        XCTAssertTrue(ReelsSafeArea.applies(toRatio: 2160.0 / 3840))
-        XCTAssertFalse(ReelsSafeArea.applies(toRatio: 16.0 / 9))
-        XCTAssertFalse(ReelsSafeArea.applies(toRatio: 4.0 / 5))
-        func inside(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ degrees: Double = 0) -> Bool {
-            ReelsSafeArea.contains(center: CGPoint(x: x, y: y), size: CGSize(width: width, height: height),
-                                   rotationDegrees: degrees, in: frame)
+    /// Settings saved by 1.9.0–1.9.2 with 「顯示 Reels 安全區」 on still open: the old key is
+    /// ignored, everything else stays, and it is not written again.
+    func testSettingsWithTheRemovedReelsSwitchStillOpen() throws {
+        let key = "showsReelsSafeArea"
+        var dive = HUDSettings()
+        dive.positions["depthValue"] = HUDPoint(x: 31, y: 42)
+        dive.transforms["profileBlock"] = HUDTransform(scale: 1.1, rotation: 15, width: 1.2, height: 0.12)
+        dive.hidesAfterSurfacing = true
+        var pool = PoolHUDSettings()
+        pool.positions["distanceValue"] = HUDPoint(x: 27, y: 33)
+        func saved<T: Encodable>(_ settings: T) throws -> Data {
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+            XCTAssertNil(json[key], "not written any more")
+            json[key] = true
+            return try JSONSerialization.data(withJSONObject: json)
         }
-        XCTAssertTrue(inside(540, 960, 1080, 1920), "the whole picture")
-        XCTAssertTrue(inside(960, 1700, 200, 100), "where Instagram has its buttons: allowed")
-        XCTAssertTrue(inside(100, 50, 200, 100), "touching the top left corner")
-        XCTAssertFalse(inside(98, 50, 200, 100), "2 px outside on the left")
-        XCTAssertFalse(inside(982, 700, 200, 100), "right")
-        XCTAssertFalse(inside(500, 48, 200, 100), "top")
-        XCTAssertFalse(inside(500, 1872, 200, 100), "bottom")
-        // The same box turned 90° is 300 tall: near the top it is not inside any more.
-        XCTAssertTrue(inside(500, 60, 300, 100))
-        XCTAssertFalse(inside(500, 60, 300, 100, 90))
-        // The default chart is on the picture: no outline.
-        let chart = DepthProfileBox.size(for: HUDTransform(), in: frame)
-        XCTAssertTrue(ReelsSafeArea.contains(center: CGPoint(x: 540, y: 1920 * 0.89), size: chart, rotationDegrees: 0, in: frame))
+        let openedDive = try JSONDecoder().decode(HUDSettings.self, from: saved(dive)).mergingDefaults()
+        XCTAssertEqual(openedDive, dive.mergingDefaults())
+        XCTAssertTrue(openedDive.hidesAfterSurfacing)
+        let openedPool = try JSONDecoder().decode(PoolHUDSettings.self, from: saved(pool)).mergingDefaults()
+        XCTAssertEqual(openedPool, pool.mergingDefaults())
+        print("[v2] settings with the removed Reels switch: opened unchanged in both modes")
     }
 }

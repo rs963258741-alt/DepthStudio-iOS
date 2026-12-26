@@ -21,11 +21,8 @@ struct DiveHUDOverlay: View {
     /// turn to the end of the dive (`showsTurn(at:)`, the same rule as the export).
     var turnPlan: EarlyTurnPlan = .none
     /// 1.9 (V2 item 02): 「出水後隱藏所有數據」 is on and this frame is at or after the
-    /// surfacing: no field is drawn (their switches are kept). The Reels guide stays.
+    /// surfacing: no field is drawn (their switches are kept).
     var hidesAll = false
-    /// 1.9 (V2 item 03): the Reels safe area guide of the editing stage (never in the
-    /// floating preview or the export). Fields outside it get an orange outline.
-    var showsSafeArea = false
 
     @State private var dragOrigins: [String: HUDPoint] = [:]
     @State private var liveDrag: HUDLiveDrag?
@@ -34,8 +31,6 @@ struct DiveHUDOverlay: View {
     @State private var liveResize: HUDLiveResize?
     @State private var resizeStart: DepthProfileResize?
     @State private var pinchStart: HUDTransform?
-    /// Unscaled sizes of the fields, measured only while the Reels guide is on.
-    @State private var itemSizes: [String: CGSize] = [:]
 
     private let cyan = HUDColor.cyan.swiftUI
 
@@ -44,9 +39,6 @@ struct DiveHUDOverlay: View {
             let size = proxy.size
             let unit = HUDMetrics.unit(for: size)
             ZStack(alignment: .topLeading) {
-                if showsSafeArea {
-                    ReelsSafeAreaGuide(size: size)
-                }
                 if hidesAll {
                     // An (invisible) element so VoiceOver and the UI tests can tell.
                     Color.white.opacity(0.001)
@@ -91,23 +83,13 @@ struct DiveHUDOverlay: View {
         let id = definition.id
         let point = position(of: id) ?? HUDPoint(x: 50, y: 50)
         let transform = self.transform(of: id)
-        let outside = showsSafeArea && isOutsideSafeArea(id, point: point, transform: transform, size: size)
         let k = CGFloat(settings.fontScale * transform.scale)
         hudItem(definition.id, size: size, unit: unit, transform: transform)
-            .modifier(HUDSizeReader(active: showsSafeArea) { itemSizes[id] = $0 })
             .overlay {
                 if isEditing && selectedItem == id && id != "profileBlock" {
                     RoundedRectangle(cornerRadius: 5)
                         .stroke(cyan.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                         .padding(-5)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                if outside {
-                    // 1.9 (V2 item 03): part of the rotated field is outside the 9:16 picture.
-                    Rectangle()
-                        .stroke(ReelsSafeArea.warningColor, lineWidth: 1.5 / max(0.2, k))
                         .allowsHitTesting(false)
                 }
             }
@@ -120,7 +102,7 @@ struct DiveHUDOverlay: View {
             .allowsHitTesting(isEditing)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(definition.title)
-            .accessibilityValue(accessibilityText(id) + (outside ? "｜超出 Reels 安全區" : ""))
+            .accessibilityValue(accessibilityText(id))
             .accessibilityIdentifier("hud.\(definition.id)")
             .position(
                 x: size.width * CGFloat(point.x / 100),
@@ -237,23 +219,6 @@ struct DiveHUDOverlay: View {
         return (center, CGSize(width: base.width * k, height: base.height * k))
     }
 
-    /// True when the field's whole rotated box is not inside the Reels safe area.
-    private func isOutsideSafeArea(_ id: String, point: HUDPoint, transform: HUDTransform, size: CGSize) -> Bool {
-        let base: CGSize
-        if id == "profileBlock" {
-            base = DepthProfileBox.size(for: transform, in: size)
-        } else if let measured = itemSizes[id] {
-            base = measured
-        } else {
-            return false
-        }
-        let k = CGFloat(settings.fontScale * transform.scale)
-        let center = CGPoint(x: size.width * CGFloat(point.x / 100),
-                             y: size.height * CGFloat(min(100, max(0, point.y + settings.verticalOffset)) / 100))
-        return !ReelsSafeArea.contains(center: center, size: CGSize(width: base.width * k, height: base.height * k),
-                                       rotationDegrees: transform.rotation, in: size)
-    }
-
     private func moveItem(_ id: String, by translation: CGSize, size: CGSize, ended: Bool) {
         guard isEditing, size.width > 0, size.height > 0 else { return }
         if selectedItem != id { selectedItem = id }
@@ -339,22 +304,6 @@ struct HUDLiveResize: Equatable {
     var id: String
     var transform: HUDTransform
     var point: HUDPoint
-}
-
-/// Reports a view's size, only while `active` (1.9: the Reels check needs the fields' sizes;
-/// reading them all the time would redraw the overlay whenever a value's width changes).
-struct HUDSizeReader: ViewModifier {
-    let active: Bool
-    let onChange: (CGSize) -> Void
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if active {
-            content.onGeometryChange(for: CGSize.self) { $0.size } action: { onChange($0) }
-        } else {
-            content
-        }
-    }
 }
 
 /// Guide lines through the selected field's centre; the stage's centre lines light up

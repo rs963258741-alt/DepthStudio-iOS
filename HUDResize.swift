@@ -153,7 +153,7 @@ enum HUDResize {
         return CGPoint(x: center.x + offset.dx, y: center.y + offset.dy)
     }
 
-    /// The four corners of a rotated box (for the Reels safe area check).
+    /// The four corners of a rotated box.
     static func corners(center: CGPoint, size: CGSize, rotationDegrees: Double) -> [CGPoint] {
         [HUDResizeHandle.topLeft, .topRight, .bottomRight, .bottomLeft].map {
             point(of: $0, center: center, size: size, rotationDegrees: rotationDegrees)

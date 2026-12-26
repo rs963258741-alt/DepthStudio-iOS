@@ -2,8 +2,8 @@ import XCTest
 
 /// 1.9 (V2 brief) in the real app (generated 4 s 9:16 video, launch argument
 /// -uitest-sample-video): the depth chart's edge and corner handles (and the layout after
-/// reopening), 「出水後隱藏所有數據」 with the watch log and the manual nodes, and the Reels
-/// safe area (frame, outlines, other shapes, switch).
+/// reopening), 「出水後隱藏所有數據」 with the watch log and the manual nodes; 1.9.3: the Reels
+/// safe area is gone from both modes.
 final class Version19UITests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -253,96 +253,42 @@ final class Version19UITests: XCTestCase {
         XCTAssertFalse(hidden.exists)
     }
 
-    // MARK: 03
+    // MARK: 1.9.3: the Reels safe area is removed
 
-    private func parseRange(_ text: String) -> [Double] {
-        text.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted).compactMap(Double.init)
+    private func checkNoReels(_ app: XCUIApplication, _ mode: String) {
+        XCTAssertFalse(app.switches["hud.reelsSafeArea"].exists, "\(mode): no switch")
+        XCTAssertFalse(any("reels.safeArea", in: app).exists, "\(mode): no guide on the stage")
+        let words = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Reels' OR label CONTAINS '安全區'"))
+        XCTAssertEqual(words.count, 0, "\(mode): no text about it")
     }
 
-    func testReelsSafeAreaFrameOutlinesShapesAndSwitch() {
+    /// 03 of the depth mode has only 「出水後隱藏所有數據」; a field dragged partly off the
+    /// picture is not marked, and can be dragged back.
+    func testDepthModeHasNoReelsSafeArea() {
         let app = launch()
         enter("深度潛水", in: app)
-        let toggle = app.switches["hud.reelsSafeArea"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        let guide = any("reels.safeArea", in: app)
-        XCTAssertFalse(guide.exists, "off by default")
-        let depth = field("depthValue", in: app), gauge = field("depthGauge", in: app)
-        let before = (depth.frame, gauge.frame)
-
-        bringIntoView(toggle, in: app, top: 140)
-        XCTAssertEqual(toggle.value as? String, "0")
-        flip(toggle)
-        XCTAssertEqual(toggle.value as? String, "1")
-        XCTAssertTrue(guide.waitForExistence(timeout: 5), "the guide is shown on the 9:16 stage")
+        XCTAssertTrue(app.switches["hud.hideAfterSurfacing"].waitForExistence(timeout: 5), "03 is open")
+        checkNoReels(app, "depth")
         bringIntoView(stage(app), in: app, top: 200, bottom: 200)
-        let stageFrame = stage(app).frame
-        let numbers = parseRange(value(guide))
-        print("[v2-ui] Reels guide \(value(guide)) on a stage of \(stageFrame.size)")
-        XCTAssertEqual(numbers.count, 4)
-        if numbers.count == 4 {
-            XCTAssertEqual(numbers[0], 0, accuracy: 1, "left edge of the picture")
-            XCTAssertEqual(numbers[1], Double(stageFrame.width), accuracy: 1, "right edge")
-            XCTAssertEqual(numbers[2], 0, accuracy: 1, "top edge")
-            XCTAssertEqual(numbers[3], Double(stageFrame.height), accuracy: 1, "bottom edge")
-        }
-        // The switch does not move or resize anything.
-        XCTAssertEqual(depth.frame.width, before.0.width, accuracy: 0.5)
-        XCTAssertEqual(depth.frame.height, before.0.height, accuracy: 0.5)
-        XCTAssertEqual(gauge.frame.width, before.1.width, accuracy: 0.5)
-        XCTAssertEqual(gauge.frame.height, before.1.height, accuracy: 0.5)
-        // The default layout is completely on the picture: no orange outline anywhere.
-        for id in ["depthValue", "elapsedValue", "tempValue", "speedValue", "identityGroup", "depthGauge", "profileBlock"] {
-            let element = field(id, in: app)
-            XCTAssertTrue(element.exists, id)
-            guard element.exists else { continue }
-            XCTAssertFalse(value(element).contains("超出 Reels 安全區"), "\(id): \(value(element))")
-        }
-        screenshot("v19-reels-guide", app)
-
-        // Dragged partly off the left edge it gets the outline (dragging is never blocked) …
+        let stageFrame = stage(app).frame, depth = field("depthValue", in: app)
         drag(depth, dx: stageFrame.minX + 14 - depth.frame.midX, dy: stageFrame.height * 0.2)
-        print("[v2-ui] depth value at the left edge: \(value(depth)) at \(depth.frame)")
-        XCTAssertTrue(value(depth).contains("超出 Reels 安全區"), value(depth))
-        screenshot("v19-reels-outside", app)
-        // … and back on the picture it loses it.
-        let target = CGPoint(x: stageFrame.midX - 20, y: stageFrame.minY + stageFrame.height * 0.40)
-        drag(depth, dx: target.x - depth.frame.midX, dy: target.y - depth.frame.midY)
-        print("[v2-ui] depth value after the drag: \(value(depth)) at \(depth.frame)")
-        XCTAssertFalse(value(depth).contains("超出 Reels 安全區"), value(depth))
-
-        // Other shapes: a hint, no guide (nothing is cropped).
-        let wide = app.buttons["aspect.landscape169"]
-        bringIntoView(wide, in: app, top: 200)
-        wide.tap()
-        XCTAssertFalse(guide.waitForExistence(timeout: 2), "no guide on 16:9")
-        bringIntoView(toggle, in: app, top: 140)
-        XCTAssertTrue(any("hud.reelsRatioHint", in: app).exists, "the 9:16 hint")
-        let tall = app.buttons["aspect.vertical916"]
-        bringIntoView(tall, in: app, top: 200)
-        tall.tap()
-        XCTAssertTrue(guide.waitForExistence(timeout: 5), "back on 9:16")
-        XCTAssertFalse(any("hud.reelsRatioHint", in: app).exists)
-
-        bringIntoView(toggle, in: app, top: 140)
-        flip(toggle)
-        XCTAssertFalse(guide.waitForExistence(timeout: 2), "switched off")
-        XCTAssertFalse(value(gauge).contains("超出"), "no outline without the guide")
+        XCTAssertLessThan(depth.frame.minX, stageFrame.minX, "partly off the left edge")
+        XCTAssertFalse(value(depth).contains("超出"), value(depth))
+        screenshot("v193-depth-field-at-the-edge", app)
+        drag(depth, dx: stageFrame.midX - 20 - depth.frame.midX, dy: 0)
+        XCTAssertGreaterThan(depth.frame.minX, stageFrame.minX, "back on the picture")
+        checkNoReels(app, "depth after dragging")
     }
 
-    func testPoolModeHasTheReelsSwitchToo() {
+    func testPoolModeHasNoReelsSafeArea() {
         let app = launch()
         enter("泳池平潛", in: app)
         // The pool HUD editor (03) starts collapsed.
         let header = app.staticTexts["03 / HUD 外觀與自由排版"]
         bringIntoView(header, in: app)
         header.tap()
-        let toggle = app.switches["hud.reelsSafeArea"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        bringIntoView(toggle, in: app, top: 140)
-        flip(toggle)
-        XCTAssertTrue(any("reels.safeArea", in: app).waitForExistence(timeout: 5))
-        XCTAssertFalse(app.switches["hud.hideAfterSurfacing"].exists, "the surfacing switch is for the depth mode")
-        flip(toggle)
-        XCTAssertFalse(any("reels.safeArea", in: app).waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["恢復預設位置"].waitForExistence(timeout: 5), "03 is open")
+        checkNoReels(app, "pool")
+        screenshot("v193-pool-editor", app)
     }
 }
