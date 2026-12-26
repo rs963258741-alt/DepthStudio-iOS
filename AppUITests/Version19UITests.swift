@@ -278,26 +278,32 @@ final class Version19UITests: XCTestCase {
         let stageFrame = stage(app).frame
         let numbers = parseRange(value(guide))
         print("[v2-ui] Reels guide \(value(guide)) on a stage of \(stageFrame.size)")
-        XCTAssertEqual(numbers.count, 6)
-        if numbers.count == 6 {
-            XCTAssertEqual(numbers[0], Double(stageFrame.width) * 70 / 1080, accuracy: 1.5, "left")
-            XCTAssertEqual(numbers[1], Double(stageFrame.width) * 1025 / 1080, accuracy: 1.5, "right, above the buttons")
-            XCTAssertEqual(numbers[2], Double(stageFrame.height) * 250 / 1920, accuracy: 1.5, "top")
-            XCTAssertEqual(numbers[3], Double(stageFrame.height) * 1500 / 1920, accuracy: 1.5, "bottom")
-            XCTAssertEqual(numbers[4], Double(stageFrame.width) * 880 / 1080, accuracy: 1.5, "button column")
-            XCTAssertEqual(numbers[5], Double(stageFrame.height) * 860 / 1920, accuracy: 1.5, "buttons start")
+        XCTAssertEqual(numbers.count, 4)
+        if numbers.count == 4 {
+            XCTAssertEqual(numbers[0], 0, accuracy: 1, "left edge of the picture")
+            XCTAssertEqual(numbers[1], Double(stageFrame.width), accuracy: 1, "right edge")
+            XCTAssertEqual(numbers[2], 0, accuracy: 1, "top edge")
+            XCTAssertEqual(numbers[3], Double(stageFrame.height), accuracy: 1, "bottom edge")
         }
         // The switch does not move or resize anything.
         XCTAssertEqual(depth.frame.width, before.0.width, accuracy: 0.5)
         XCTAssertEqual(depth.frame.height, before.0.height, accuracy: 0.5)
         XCTAssertEqual(gauge.frame.width, before.1.width, accuracy: 0.5)
         XCTAssertEqual(gauge.frame.height, before.1.height, accuracy: 0.5)
-        // Outside fields get the orange outline: the gauge on the right, the chart at the bottom.
-        XCTAssertTrue(value(gauge).contains("超出 Reels 安全區"), value(gauge))
-        XCTAssertTrue(value(field("profileBlock", in: app)).contains("超出 Reels 安全區"))
+        // The default layout is completely on the picture: no orange outline anywhere.
+        for id in ["depthValue", "timeValue", "tempValue", "speedValue", "identityGroup", "depthGauge", "profileBlock"] {
+            let element = field(id, in: app)
+            XCTAssertTrue(element.exists, id)
+            XCTAssertFalse(value(element).contains("超出 Reels 安全區"), "\(id): \(value(element))")
+        }
         screenshot("v19-reels-guide", app)
 
-        // Moved into the middle, the depth value is inside (dragging is never blocked).
+        // Dragged partly off the left edge it gets the outline (dragging is never blocked) …
+        drag(depth, dx: stageFrame.minX + 14 - depth.frame.midX, dy: stageFrame.height * 0.2)
+        print("[v2-ui] depth value at the left edge: \(value(depth)) at \(depth.frame)")
+        XCTAssertTrue(value(depth).contains("超出 Reels 安全區"), value(depth))
+        screenshot("v19-reels-outside", app)
+        // … and back on the picture it loses it.
         let target = CGPoint(x: stageFrame.midX - 20, y: stageFrame.minY + stageFrame.height * 0.40)
         drag(depth, dx: target.x - depth.frame.midX, dy: target.y - depth.frame.midY)
         print("[v2-ui] depth value after the drag: \(value(depth)) at \(depth.frame)")

@@ -105,7 +105,7 @@ struct DiveHUDOverlay: View {
             }
             .overlay {
                 if outside {
-                    // 1.9 (V2 item 03): the whole rotated field is not inside the Reels safe area.
+                    // 1.9 (V2 item 03): part of the rotated field is outside the 9:16 picture.
                     Rectangle()
                         .stroke(ReelsSafeArea.warningColor, lineWidth: 1.5 / max(0.2, k))
                         .allowsHitTesting(false)

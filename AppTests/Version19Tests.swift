@@ -382,16 +382,9 @@ final class Version19Tests: XCTestCase {
 
     func testReelsSafeAreaFrameAndCheck() {
         let frame = CGSize(width: 1080, height: 1920)
-        let rect = ReelsSafeArea.rect(in: frame), inner = ReelsSafeArea.notch(in: frame)
-        print("[v2] Reels 1080×1920: x \(rect.minX)…\(rect.maxX), y \(rect.minY)…\(rect.maxY), buttons from x \(inner.x), y \(inner.y)")
-        XCTAssertEqual(rect.minX, 70, accuracy: 0.01)
-        XCTAssertEqual(rect.maxX, 1025, accuracy: 0.01)
-        XCTAssertEqual(rect.minY, 250, accuracy: 0.01)
-        XCTAssertEqual(rect.maxY, 1500, accuracy: 0.01)
-        XCTAssertEqual(inner.x, 880, accuracy: 0.01)
-        XCTAssertEqual(inner.y, 860, accuracy: 0.01)
-        XCTAssertEqual(ReelsSafeArea.outline(in: frame).map { [Int($0.x.rounded()), Int($0.y.rounded())] },
-                       [[70, 250], [1025, 250], [1025, 860], [880, 860], [880, 1500], [70, 1500]])
+        let rect = ReelsSafeArea.rect(in: frame)
+        print("[v2] Reels 1080×1920: x \(rect.minX)…\(rect.maxX), y \(rect.minY)…\(rect.maxY)")
+        XCTAssertEqual(rect, CGRect(x: 0, y: 0, width: 1080, height: 1920), "the whole 9:16 picture")
         XCTAssertTrue(ReelsSafeArea.applies(toRatio: 1080.0 / 1920))
         XCTAssertTrue(ReelsSafeArea.applies(toRatio: 2160.0 / 3840))
         XCTAssertFalse(ReelsSafeArea.applies(toRatio: 16.0 / 9))
@@ -400,20 +393,18 @@ final class Version19Tests: XCTestCase {
             ReelsSafeArea.contains(center: CGPoint(x: x, y: y), size: CGSize(width: width, height: height),
                                    rotationDegrees: degrees, in: frame)
         }
-        XCTAssertTrue(inside(547.5, 555, 955, 610), "the whole upper part")
-        XCTAssertTrue(inside(475, 875, 810, 1250), "the whole left part")
-        XCTAssertFalse(inside(547.5, 875, 955, 1250), "the outer rectangle reaches under the buttons")
-        XCTAssertTrue(inside(960, 700, 100, 50), "right side above the buttons")
-        XCTAssertFalse(inside(960, 900, 100, 50), "on the buttons")
-        XCTAssertFalse(inside(960, 840, 100, 50), "half on the buttons")
-        XCTAssertTrue(inside(500, 1460, 100, 60))
-        XCTAssertFalse(inside(500, 1480, 100, 60), "account name and caption")
+        XCTAssertTrue(inside(540, 960, 1080, 1920), "the whole picture")
+        XCTAssertTrue(inside(960, 1700, 200, 100), "where Instagram has its buttons: allowed")
+        XCTAssertTrue(inside(100, 50, 200, 100), "touching the top left corner")
+        XCTAssertFalse(inside(98, 50, 200, 100), "2 px outside on the left")
+        XCTAssertFalse(inside(982, 700, 200, 100), "right")
+        XCTAssertFalse(inside(500, 48, 200, 100), "top")
+        XCTAssertFalse(inside(500, 1872, 200, 100), "bottom")
         // The same box turned 90° is 300 tall: near the top it is not inside any more.
-        XCTAssertTrue(inside(500, 330, 300, 100))
-        XCTAssertFalse(inside(500, 330, 300, 100, 90))
-        XCTAssertFalse(inside(840, 900, 300, 60, 45), "an edge crosses the buttons' corner")
-        // The default chart (bottom of the frame) is outside: it gets the orange outline.
+        XCTAssertTrue(inside(500, 60, 300, 100))
+        XCTAssertFalse(inside(500, 60, 300, 100, 90))
+        // The default chart is on the picture: no outline.
         let chart = DepthProfileBox.size(for: HUDTransform(), in: frame)
-        XCTAssertFalse(ReelsSafeArea.contains(center: CGPoint(x: 540, y: 1920 * 0.89), size: chart, rotationDegrees: 0, in: frame))
+        XCTAssertTrue(ReelsSafeArea.contains(center: CGPoint(x: 540, y: 1920 * 0.89), size: chart, rotationDegrees: 0, in: frame))
     }
 }

@@ -49,9 +49,9 @@
 - 1.9.0（2026-12-24 DepthStudio-Claude-V2，iOS 與 Android 同步）：
   - 深度曲線寬高分別調整（`HUDResize.swift`）：`HUDTransform.width／height`（畫面寬／高的比例，只有 `profileBlock` 有；其他欄位由 `mergingDefaults` 設為 nil 並夾在 `DepthProfileBox` 範圍內：預設 0.91×0.18，各軸 0.5–3 倍）。舊設定 nil＝預設框，「大小」只乘一次。`DepthProfileGeometry(reference:)`：繪圖區的邊距依預設框計算，所以文字大小、圓點不隨拉伸變形；計算不變。`DepthProfileResize.apply`：邊中點只改寬或高、對邊固定（中心移動 Δ/2，依曲線自己的軸，旋轉後也正確），角落／雙指縮放保持比例（改 `scale`，0.3–3）。手柄 `HUDResizeHandles`（`hud.profileBlock.handle.<rawValue>`）只在 03 選取曲線且開啟排版時出現。預設1／2、恢復預設位置都帶寬高。
   - 出水後隱藏所有數據（`DiveSurfacing.swift`，`HUDSettings.hidesAfterSurfacing`，預設關）：手錶＝目前選取的潛次、最深點之後第一段 ≤0.5 m 且持續 1 秒（或到紀錄結束）的開始時間，經 `currentSync` 轉成影片時間（不用最後一筆樣本、缺口不補 0）；手動節點＝「回到水面」。找不到時 03 顯示 `DiveSurfacing.unknownMessage` 並保留 HUD。預覽每格判斷（`DiveHUDOverlay.hidesAll`，只留 1×1 的 `hud.hiddenAfterSurfacing`），輸出 `DiveExportSettings.hideHUDFrom` → `HUDLayerTracks.hiddenFrom`，合成器在該時間起回傳空 overlay（GPU／CPU 背景輸出相同）。Early Turn 不受影響（黃色標記在指示計）。
-  - Reels 安全區（`ReelsSafeArea.swift`，兩種模式 `showsReelsSafeArea`，預設關）：範圍見下方 1.9.1，只在主舞台顯示（浮動／固定預覽、輸出都沒有）；非 9:16 顯示提示 `hud.reelsRatioHint`；欄位旋轉後的四角超出時加橘色外框（無障礙值加「｜超出 Reels 安全區」）。不改任何位置。
+  - Reels 安全區（`ReelsSafeArea.swift`，兩種模式 `showsReelsSafeArea`，預設關）：範圍見下方 1.9.2，只在主舞台顯示（浮動／固定預覽、輸出都沒有）；非 9:16 顯示提示 `hud.reelsRatioHint`；欄位旋轉後的四角超出時加橘色外框（無障礙值加「｜超出 Reels 安全區」）。不改任何位置。
   - 測試：`AppTests/Version19Tests.swift`、`Version19IntegrationTests.swift`（`[v2]`）、`AppUITests/Version19UITests.swift`（`[v2-ui]`）。
-- 1.9.1（使用者回報 1.9.0 的安全區與實際 Instagram 不符）：安全區改為一般貼文的 **L 形**（1080×1920：上 250、下 420、左 70、右 55；右下按鈕欄寬 200、從 y 860 開始）。1.9.0 的 14%／35% 矩形是 Meta 的**廣告**規範。Instagram 沒有公布一般貼文的數值，這裡取公開量測中較嚴格的一組；左右邊也包含較長手機裁掉的兩側。`ReelsSafeArea.outline`（六個角）、`notch`（L 的內角）、`contains`（旋轉後的邊跨過內角也算超出）。iOS、Android（`HudResize.kt`）、網頁（`hud-engine.js`）三邊數值相同，要校正時一起改。
+- 1.9.2（使用者定義的安全區）：Reels 安全區＝**整個 9:16 畫面**，欄位只要不超出畫面外就好；不替 Instagram 的標題、按鈕、說明文字留空間（1.9.0 的 14%／35% 矩形、1.9.1 的 L 形都已移除，不要再加回來）。9:16 舞台邊緣畫細框，沒有遮罩；旋轉後任一角超出畫面才加橘色外框，預設版面不會有任何橘框。iOS（`ReelsSafeArea.swift`）、Android（`HudResize.kt`）、網頁（`hud-engine.js`）規則相同。
 - 依賴：Garmin FIT Objective-C SDK（Swift Package，鎖定 revision）。
 - Bundle ID：`com.bananaflow.depthstudio`；最低 iOS 17；只支援 iPhone。
 - `index.html`、`sw.js`、`fit-import.js` 是網頁版 V8.18 的對照基準，**不要修改**（`tests/test_web_native_parity.py` 會檢查）。
