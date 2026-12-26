@@ -236,3 +236,11 @@ App 使用的輸出路徑：
 - iOS AltStore：`v1.9.0-build.1097`（https://github.com/rs963258741-alt/DepthStudio-iOS/releases/tag/v1.9.0-build.1097）。
 - iOS TestFlight：1.9.0（build 2056），已上傳 App Store Connect。
 - Android：`v1.11.0-build.126`（https://github.com/rs963258741-alt/DepthStudio-Android/releases/tag/v1.11.0-build.126），APK 與 AAB。
+
+## 1.9.1 更正：Reels 安全區（2026-12-26）
+
+- 改為 Instagram 一般貼文的 L 形（數值見上方第 3 項），iOS、Android、網頁相同。
+- iOS：兩輪模擬器測試各 14 項通過（run 51887161466）。334×593 舞台上 x 22–316、y 77–462，右下按鈕從 x 271、y 265 開始。發佈 v1.9.1-build.1099（AltStore）、1.9.1（2060）（TestFlight）。
+- Android：v1.11.1-build.127（APK、AAB），單元測試與編譯通過，沒有 UI 測試。
+- 網頁：V11.2（`DepthStudio` PR #8），瀏覽器兩輪通過。
+- 尚未確認：Instagram 沒有公布一般貼文的數值，仍需以手機上的實際畫面校正。
